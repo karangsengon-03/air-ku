@@ -1,13 +1,13 @@
 # AirKu — Manajemen Iuran Air Desa
 
 **PWA manajemen tagihan air berbasis Next.js + Firebase**
-Dikelola oleh PAM Al-Hikmah, Desa Karang Sengon, Situbondo — Jawa Timur.
+Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Jawa Timur.
 
 ---
 
 ## Versi Terkini
 
-**v1.6.1** — Agustus 2026
+**v1.6.3** — Agustus 2026
 
 ---
 
@@ -184,6 +184,8 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 | Versi | Tanggal | Ringkasan |
 |---|---|---|
+| **1.6.3** | Agu 2026 | Fix README: nama organisasi & lokasi salah — "PAM Al-Hikmah, Situbondo" diganti "HIPPAM Karang Sengon, Klabang - Bondowoso" (2 kemunculan: header proyek & bagian Lisensi). Murni dokumentasi — constants.ts (kecamatan/kabupaten) sudah benar sejak awal, tidak pernah ikut salah |
+| **1.6.2** | Agu 2026 | Bersihkan 3 fungsi mati di firestore.rules (isViewer, isPenagih, isValidUser — yang terakhir ternyata duplikat persis isStaff, kemungkinan sisa refactor lama) — dikonfirmasi aman lewat penelusuran kode aplikasi menyeluruh: tidak ada satu pun tempat yang butuh pembedaan akses data murni-penagih/murni-viewer di level rules, semua pembedaan halus (mis. tombol "Tandai Lunas" di menu Entry/Tagihan admin-only, tapi terbuka untuk penagih di menu Tunggakan — desain yang disengaja) sudah ditangani di level UI/kode aplikasi. Tidak ada perubahan perilaku akses sama sekali |
 | **1.6.1** | Agu 2026 | Fix modal Export Lainnya (Rekap) tidak muncul di viewport mobile — dirender inline alih-alih lewat ModalPortal, terjebak dalam containing block #app-shell (overflow:hidden), sehingga posisinya salah dan perlu discroll untuk ditemukan; fix nama file PDF invoice tagihan individual (menu Tagihan → Bagikan WA/Download) tidak konsisten antar pelanggan — sebelumnya mengandalkan tagihan.nomorTagihan yang pada sebagian data historis tidak selalu sesuai format baku, sekarang dibangun eksplisit dari field individual dengan format INVOICE-{bulan}-{tahun}-{nama}-{no sambungan} |
 | **1.6.0** | Agu 2026 | Fitur baru: Export Rekap PDF & Excel dengan 3 cakupan (Bulan Ini, Tahunan — hanya tahun berdata, Keseluruhan — 3 tahun terakhir), tiap laporan multi-bulan berisi Ringkasan Per Bulan + Detail Per Pelanggan; ekstraksi logika join rekap ke buildRekapRows (helpers.ts) untuk dipakai ulang antara menu Rekap dan export; tambah dependency exceljs untuk Excel (dipilih atas xlsx/SheetJS karena xlsx punya 2 kerentanan high-severity tanpa perbaikan di npm) |
 | **1.5.0** | Agu 2026 | Fix package-lock.json & header versi README yang tidak ikut ter-update di rilis sebelumnya; fitur baru: Nama Pelanggan wajib huruf besar (real-time saat mengetik + dipaksa saat tersimpan); tambah label log legacy (entry_iuran, UPDATE_TAGIHAN_STATUS) dari data sebelum v1.3.0; rombak retensi Log Aktivitas jadi murni berbasis usia 30 hari (hapus batas 500 entri) — akar masalah "auto-hapus tidak berfungsi" ternyata Firestore Rules melarang delete activityLog sama sekali (allow delete: if false), diperbaiki jadi delete diizinkan HANYA jika dokumen sudah >30 hari (dicek di rules/server, admin tetap tidak bisa hapus manual) |
@@ -203,5 +205,5 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 ## Lisensi
 
-Proyek internal PAM Al-Hikmah, Desa Karang Sengon.
+Proyek internal HIPPAM Karang Sengon, Desa Karang Sengon.
 Dikembangkan untuk keperluan administrasi iuran air desa.

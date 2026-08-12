@@ -23,18 +23,6 @@ service cloud.firestore {
       return isSignedIn() && getUserRole().role == "admin";
     }
 
-    function isPenagih() {
-      return isSignedIn() && getUserRole().role == "penagih";
-    }
-
-    function isViewer() {
-      return isSignedIn() && getUserRole().role == "viewer";
-    }
-
-    function isValidUser() {
-      return isSignedIn() && getUserRole().role in ["admin", "penagih"];
-    }
-
     // Admin atau penagih (bukan viewer)
     function isStaff() {
       return isSignedIn() && getUserRole().role in ["admin", "penagih"];
