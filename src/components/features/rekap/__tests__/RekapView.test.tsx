@@ -1,3 +1,12 @@
+// CATATAN (v1.6.5): screen/fireEvent/waitFor sebenarnya berasal dari
+// @testing-library/dom (peer dependency @testing-library/react), bukan
+// @testing-library/react itu sendiri. Pastikan @testing-library/dom SELALU
+// terdaftar eksplisit di package.json — kalau tidak, instalasi bersih (npm
+// ci / clean node_modules, seperti yang dilakukan Vercel) bisa gagal
+// TypeScript "no exported member" meski instalasi lokal yang tidak dari nol
+// terlihat lolos (dependency transitif kadang tercecer ter-install secara
+// tidak deterministik, sehingga bug ini bisa "tersembunyi" di lingkungan
+// dev tapi meledak di clean-install produksi).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";

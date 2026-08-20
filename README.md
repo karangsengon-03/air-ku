@@ -7,7 +7,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 
 ## Versi Terkini
 
-**v1.6.4** — Agustus 2026
+**v1.6.5** — Agustus 2026
 
 ---
 
@@ -184,6 +184,7 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 | Versi | Tanggal | Ringkasan |
 |---|---|---|
+| **1.6.5** | Agu 2026 | Fix build produksi Vercel gagal ("no exported member screen/fireEvent/waitFor") — @testing-library/dom (peer dependency @testing-library/react yang benar-benar menyediakan API itu) tidak pernah dideklarasikan eksplisit di package.json sejak RekapView.test.tsx ditulis (v1.6.1); kebetulan lolos di lingkungan dev karena tercecer ter-install sebagai dependency transitif, tapi gagal di clean-install produksi Vercel. Diverifikasi dengan mereplikasi persis kondisi Vercel (rm -rf node_modules, npm install --legacy-peer-deps) sebelum dan sesudah fix — pelajaran: sesi berikutnya yang menambah dependency test baru wajib diverifikasi lewat clean-install, bukan cuma di atas node_modules yang sudah ada |
 | **1.6.4** | Agu 2026 | Update Next.js 16.2.12 → 16.3.1 (+ eslint-config-next diselaraskan ke 16.3.1). Alasan: performa build/dev (Turbopack disk-cache untuk next build, hingga 5,5x lebih cepat pada beberapa proyek; runtime App Router hingga 22% lebih banyak request tertangani) — bukan perbaikan bug mendesak, 16.2.12 sudah termasuk semua patch keamanan resmi Juli 2026. Diverifikasi menyeluruh sebelum bump: tidak ada breaking change terdokumentasi untuk lompatan minor ini (beda dari lompatan besar 15→16), AirKu tidak punya API routes/Server Actions/middleware sehingga tidak tersentuh mekanisme yang sempat dilaporkan bikin crash serverless function di 16.3.0. Efek samping: 4 kerentanan npm audit hilang (postcss, sharp, @babel/core, nanoid — dependency internal Next.js yang ikut terbarui), 131/131 test + 0 TS error + production build lokal (Turbopack) tetap bersih sebelum dan sesudah |
 | **1.6.3** | Agu 2026 | Fix README: nama organisasi & lokasi salah — "PAM Al-Hikmah, Situbondo" diganti "HIPPAM Karang Sengon, Klabang - Bondowoso" (2 kemunculan: header proyek & bagian Lisensi). Murni dokumentasi — constants.ts (kecamatan/kabupaten) sudah benar sejak awal, tidak pernah ikut salah |
 | **1.6.2** | Agu 2026 | Bersihkan 3 fungsi mati di firestore.rules (isViewer, isPenagih, isValidUser — yang terakhir ternyata duplikat persis isStaff, kemungkinan sisa refactor lama) — dikonfirmasi aman lewat penelusuran kode aplikasi menyeluruh: tidak ada satu pun tempat yang butuh pembedaan akses data murni-penagih/murni-viewer di level rules, semua pembedaan halus (mis. tombol "Tandai Lunas" di menu Entry/Tagihan admin-only, tapi terbuka untuk penagih di menu Tunggakan — desain yang disengaja) sudah ditangani di level UI/kode aplikasi. Tidak ada perubahan perilaku akses sama sekali |
