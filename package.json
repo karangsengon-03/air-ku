@@ -1,6 +1,6 @@
 {
   "name": "airku",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -21,7 +21,7 @@
     "firebase": "^12.13.0",
     "jspdf": "^2.5.2",
     "lucide-react": "^1.16.0",
-    "next": "^16.2.12",
+    "next": "^16.3.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "react-hook-form": "^7.76.1",
@@ -40,7 +40,7 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.0.2",
     "eslint": "^9",
-    "eslint-config-next": "16.2.6",
+    "eslint-config-next": "^16.3.1",
     "husky": "^9.1.7",
     "jsdom": "^29.1.1",
     "lint-staged": "^16.4.0",

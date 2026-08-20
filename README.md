@@ -7,7 +7,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 
 ## Versi Terkini
 
-**v1.6.3** — Agustus 2026
+**v1.6.4** — Agustus 2026
 
 ---
 
@@ -15,7 +15,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 
 | Layer | Stack |
 |---|---|
-| Framework | Next.js 16.2.12 (Turbopack) |
+| Framework | Next.js 16.3.1 (Turbopack) |
 | UI | React 19, Tailwind CSS 4, Lucide React |
 | Database | Firebase Firestore (realtime) |
 | Auth | Firebase Authentication |
@@ -184,6 +184,7 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 | Versi | Tanggal | Ringkasan |
 |---|---|---|
+| **1.6.4** | Agu 2026 | Update Next.js 16.2.12 → 16.3.1 (+ eslint-config-next diselaraskan ke 16.3.1). Alasan: performa build/dev (Turbopack disk-cache untuk next build, hingga 5,5x lebih cepat pada beberapa proyek; runtime App Router hingga 22% lebih banyak request tertangani) — bukan perbaikan bug mendesak, 16.2.12 sudah termasuk semua patch keamanan resmi Juli 2026. Diverifikasi menyeluruh sebelum bump: tidak ada breaking change terdokumentasi untuk lompatan minor ini (beda dari lompatan besar 15→16), AirKu tidak punya API routes/Server Actions/middleware sehingga tidak tersentuh mekanisme yang sempat dilaporkan bikin crash serverless function di 16.3.0. Efek samping: 4 kerentanan npm audit hilang (postcss, sharp, @babel/core, nanoid — dependency internal Next.js yang ikut terbarui), 131/131 test + 0 TS error + production build lokal (Turbopack) tetap bersih sebelum dan sesudah |
 | **1.6.3** | Agu 2026 | Fix README: nama organisasi & lokasi salah — "PAM Al-Hikmah, Situbondo" diganti "HIPPAM Karang Sengon, Klabang - Bondowoso" (2 kemunculan: header proyek & bagian Lisensi). Murni dokumentasi — constants.ts (kecamatan/kabupaten) sudah benar sejak awal, tidak pernah ikut salah |
 | **1.6.2** | Agu 2026 | Bersihkan 3 fungsi mati di firestore.rules (isViewer, isPenagih, isValidUser — yang terakhir ternyata duplikat persis isStaff, kemungkinan sisa refactor lama) — dikonfirmasi aman lewat penelusuran kode aplikasi menyeluruh: tidak ada satu pun tempat yang butuh pembedaan akses data murni-penagih/murni-viewer di level rules, semua pembedaan halus (mis. tombol "Tandai Lunas" di menu Entry/Tagihan admin-only, tapi terbuka untuk penagih di menu Tunggakan — desain yang disengaja) sudah ditangani di level UI/kode aplikasi. Tidak ada perubahan perilaku akses sama sekali |
 | **1.6.1** | Agu 2026 | Fix modal Export Lainnya (Rekap) tidak muncul di viewport mobile — dirender inline alih-alih lewat ModalPortal, terjebak dalam containing block #app-shell (overflow:hidden), sehingga posisinya salah dan perlu discroll untuk ditemukan; fix nama file PDF invoice tagihan individual (menu Tagihan → Bagikan WA/Download) tidak konsisten antar pelanggan — sebelumnya mengandalkan tagihan.nomorTagihan yang pada sebagian data historis tidak selalu sesuai format baku, sekarang dibangun eksplisit dari field individual dengan format INVOICE-{bulan}-{tahun}-{nama}-{no sambungan} |
