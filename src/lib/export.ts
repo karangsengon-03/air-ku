@@ -5,8 +5,35 @@
  */
 
 import { Tagihan, AppSettings, RekapRow } from "@/types";
-import { formatRp, formatM3, formatTanggal } from "@/lib/helpers";
+import { formatRp, formatM3, formatTanggal, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
+
+// ─── Istilah status keluaran (v1.8.1 P5) ──────────────────────────────────────
+// Istilah baku (SPEC §3, §4.3, §16): Lunas · Ditagih · Menunggak · Perlu Dientry · Belum Periode. SEMUA keluaran
+// (PDF, teks WA, Excel) memakai pelabel di bawah — tidak ada lagi variasi tulisan antar-keluaran.
+
+/**
+ * Label status untuk DOKUMEN yang dibaca warga (PDF struk dan teks WA satu tagihan): huruf besar, diturunkan dari
+ * getStatusTampil (+ getFasePeriodeTagihan terhadap tanggal `sekarang`). Akhiran " - BELUM BAYAR" hanya untuk dokumen
+ * yang ADA dan belum lunas (jelas bagi warga). Tagihan turunan UI (catatan "belum-dientry") tak punya dokumen:
+ * BELUM PERIODE (bulan depan / sebelum periode) atau PERLU DIENTRY.
+ */
+export function labelStatusDokumen(
+  tagihan: Pick<Tagihan, "status" | "catatan" | "bulan" | "tahun">,
+  sekarang: Date = new Date()
+): string {
+  const adaDokumen = tagihan.catatan !== "belum-dientry";
+  const fase = getFasePeriodeTagihan(tagihan.bulan, tagihan.tahun, sekarang.getMonth() + 1, sekarang.getFullYear(), sekarang.getDate());
+  const s = getStatusTampil(tagihan.status, adaDokumen, fase);
+  if (s.tier === "lunas") return s.label.toUpperCase();
+  if (adaDokumen) return `${s.label.toUpperCase()} - BELUM BAYAR`;
+  return (s.penanda ?? s.label).toUpperCase();
+}
+
+/** Istilah status satu baris Rekap (PDF Rekap bulanan, PDF Rekap rentang, Excel) — satu sumber untuk ketiganya. */
+export function labelStatusBaris(row: Pick<RekapRow, "status" | "menunggak">): "Lunas" | "Menunggak" | "Ditagih" {
+  return row.status === "lunas" ? "Lunas" : row.menunggak ? "Menunggak" : "Ditagih";
+}
 
 // ─── Helper format bulan ──────────────────────────────────────────────────────
 
@@ -203,7 +230,7 @@ export async function generatePdfTagihan(
   // ── Status badge ─────────────────────────────────────────────────────────────
   const statusColor: [number, number, number] =
     tagihan.status === "lunas" ? [21, 128, 61] : [185, 28, 28];
-  const statusLabel = tagihan.status === "lunas" ? "LUNAS" : tagihan.catatan === "belum-dientry" ? "BELUM DIENTRY" : "DITAGIH - BELUM BAYAR";
+  const statusLabel = labelStatusDokumen(tagihan);
 
   doc.setFillColor(...statusColor);
   doc.roundedRect(margin, y, contentW, 8, 2, 2, "F");
@@ -269,7 +296,7 @@ export function buildWaTextTagihan(
   baris.push(
     ``,
     `*Total: ${formatRp(tagihan.total)}*`,
-    `Status: ${tagihan.status === "lunas" ? "LUNAS" : "BELUM BAYAR"}`,
+    `Status: ${labelStatusDokumen(tagihan)}`,
     ``,
     `No. Tagihan: ${tagihan.nomorTagihan}`
   );
@@ -473,7 +500,7 @@ export async function downloadPdfRekap(
 
     // Status badge color
     doc.setTextColor(isLunas ? 21 : 185, isLunas ? 128 : 28, isLunas ? 61 : 28);
-    doc.text(isLunas ? "Lunas" : "Belum Bayar", cols.status.x, y);
+    doc.text(labelStatusBaris(row), cols.status.x, y);
     y += 6;
   });
 
@@ -807,7 +834,7 @@ export async function downloadPdfRekapRange(
       isLunas ? 128 : row.menunggak ? 28 : 119,
       isLunas ? 61 : row.menunggak ? 28 : 6
     );
-    doc.text(isLunas ? "Lunas" : row.menunggak ? "Menunggak" : "Ditagih", colsDetail.status.x, y);
+    doc.text(labelStatusBaris(row), colsDetail.status.x, y);
     y += 6;
   });
 
@@ -902,7 +929,7 @@ export async function downloadExcelRekap(
   detailHeaderRow.height = 20;
 
   rows.forEach((row, idx) => {
-    const status = row.status === "lunas" ? "Lunas" : row.menunggak ? "Menunggak" : "Ditagih";
+    const status = labelStatusBaris(row);
     const excelRow = wsDetail.addRow([
       idx + 1, labelBulan(row.bulan, row.tahun), row.nama, row.nomorSambungan,
       row.dusun || "-", row.rt || "-", row.pemakaian, row.total, status,

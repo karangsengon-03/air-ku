@@ -1,118 +1,123 @@
 "use client";
-import { CheckCircle2, Clock, AlertTriangle, Share2, Download } from "lucide-react";
-import { formatRp, formatM3, formatTanggal, getStatusTagihan, STATUS_TIER_LABEL, STATUS_TIER_COLOR, STATUS_TIER_BG } from "@/lib/helpers";
+import type { CSSProperties } from "react";
+import { CheckCircle2, Share2, Download } from "lucide-react";
+import { formatRp, formatM3, formatTanggal, getStatusTampil, type FasePeriode } from "@/lib/helpers";
 import { Tagihan } from "@/types";
+import Avatar from "@/components/ui/Avatar";
+import TierPill from "@/components/ui/TierPill";
 
 interface TagihanCardProps {
   tagihan: Tagihan;
+  /** Fase periode tagihan bulan kartu ini dilihat dari hari ini (getFasePeriodeTagihan) — menentukan pil sesuai matriks status v1.8.0. */
+  fase: FasePeriode;
   onShare?: (t: Tagihan) => void;
   onDownload?: (t: Tagihan) => void;
   onTandaiLunas?: (t: Tagihan) => void; // hanya untuk status Ditagih
 }
 
-export default function TagihanCard({ tagihan: t, onShare, onDownload, onTandaiLunas }: TagihanCardProps) {
-  const isVirtual = !!(t as Tagihan & { _virtual?: boolean })._virtual || t.catatan === "belum-dientry";
-  const tier = getStatusTagihan(t.status, isVirtual);
-  const isIuranRata = t.meterAwal === 0 && t.meterAkhir === 0;
+// Panel rincian bertepi lembut (padanan .mt di prototipe)
+const INSET: CSSProperties = { marginTop: 12, padding: "11px 14px", borderRadius: 16, background: "var(--color-bg)" };
+const CAPTION: CSSProperties = { marginTop: 0 };
+const VALUE: CSSProperties = { fontSize: 14, fontWeight: 600, color: "var(--color-txt)" };
 
-  const tierColor = STATUS_TIER_COLOR[tier];
-  const tierBg = STATUS_TIER_BG[tier];
-  const tierLabel = STATUS_TIER_LABEL[tier];
-  const TierIcon = tier === "lunas" ? CheckCircle2 : tier === "ditagih" ? Clock : AlertTriangle;
+export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onTandaiLunas }: TagihanCardProps) {
+  const isVirtual = !!(t as Tagihan & { _virtual?: boolean })._virtual || t.catatan === "belum-dientry";
+  // Pil dari matriks status (getStatusTampil): dokumen nyata → Lunas / Ditagih / Menunggak;
+  // tagihan virtual (tanpa dokumen) → Belum Masuk Periode / Perlu Dientry / Menunggak + penanda.
+  const status = getStatusTampil(t.status, !isVirtual, fase);
+  const tier = status.tier;
+  const isIuranRata = t.meterAwal === 0 && t.meterAkhir === 0;
+  // Tombol untuk semua tagihan NYATA yang belum bayar (Ditagih maupun Menunggak) — perilaku sama dengan zip.
+  const showTandaiLunas = t.status === "belum" && !isVirtual && !!onTandaiLunas;
 
   return (
-    <div
-      className="card"
-      style={{
-        padding: "14px 16px",
-        borderLeft: `4px solid ${tierColor}`,
-      }}
-    >
-      {/* Nama + badge */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+    <div className="card" style={{ padding: 14 }}>
+      {/* Identitas + status */}
+      <div className="row-10" style={{ alignItems: "center" }}>
+        <Avatar name={t.memberNama} size={42} />
         <div className="flex-min">
           <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {t.memberNama}
           </div>
-          <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 1 }}>
+          <div className="label-sm" style={{ marginTop: 1 }}>
             No. {t.memberNomorSambungan} · {t.memberDusun ? `${t.memberDusun} / ` : ""}RT {t.memberRT}
           </div>
         </div>
-        <span style={{
-          flexShrink: 0, display: "flex", alignItems: "center", gap: 4,
-          fontSize: 13, padding: "3px 8px", borderRadius: 20, fontWeight: 700,
-          background: tierBg, color: tierColor,
-        }}>
-          <TierIcon size={11} />
-          {tierLabel}
-        </span>
-      </div>
-
-      {/* Detail meter / iuran rata */}
-      <div style={{ display: "flex", gap: 12, fontSize: 13, color: "var(--color-txt2)", marginBottom: 8, flexWrap: "wrap" }}>
-        {isIuranRata ? (
-          <span style={{ fontStyle: "italic", color: "var(--color-txt3)" }}>iuran rata</span>
+        {status.penanda ? (
+          <div style={{ display: "grid", gap: 4, justifyItems: "end", flexShrink: 0 }}>
+            <TierPill tier={status.tier} label={status.label} />
+            <span className="label-sm" style={{ marginTop: 0 }}>{status.penanda}</span>
+          </div>
         ) : (
-          <>
-            <span>Meter: <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{t.meterAwal} → {t.meterAkhir}</span></span>
-            <span>Pakai: <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{formatM3(t.pemakaian)}</span></span>
-          </>
+          <TierPill tier={status.tier} label={status.label} />
         )}
       </div>
 
-      {/* Nominal + tanggal */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <span style={{ fontSize: 18, fontWeight: 900, color: "var(--color-primary)", fontFamily: "JetBrains Mono, monospace" }}>
-          {formatRp(t.total)}
-        </span>
-        <div style={{ fontSize: 13, color: "var(--color-txt3)", textAlign: "right" }}>
-          <div>Entry: {formatTanggal(t.tanggalEntry)}</div>
-          {tier === "lunas" && Boolean(t.tanggalBayar) && <div>Bayar: {formatTanggal(t.tanggalBayar)}</div>}
+      {isVirtual ? (
+        // Belum dientry: belum ada meter; nominal Rp 0 (SPEC v1.8.0 §4.3)
+        <div style={{ ...INSET, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span className="label-sm" style={CAPTION}>Belum dientry — catat lewat menu Entry</span>
+          <b className="mono" style={{ fontSize: 15, color: "var(--color-txt3)" }}>{formatRp(t.total)}</b>
         </div>
-      </div>
+      ) : (
+        <div style={INSET}>
+          {/* Meter / pakai / total */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "8px 18px" }}>
+            {isIuranRata ? (
+              <div>
+                <div className="label-sm" style={CAPTION}>Jenis</div>
+                <div style={{ ...VALUE, fontStyle: "italic", color: "var(--color-txt2)" }}>Iuran rata</div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <div className="label-sm" style={CAPTION}>Meter</div>
+                  <div className="mono" style={VALUE}>{t.meterAwal} → {t.meterAkhir}</div>
+                </div>
+                <div>
+                  <div className="label-sm" style={CAPTION}>Pakai</div>
+                  <div className="mono" style={VALUE}>{formatM3(t.pemakaian)}</div>
+                </div>
+              </>
+            )}
+            <div style={{ marginLeft: "auto", textAlign: "right" }}>
+              <div className="label-sm" style={CAPTION}>Total</div>
+              <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: "var(--color-primary-text)" }}>
+                {formatRp(t.total)}
+              </div>
+            </div>
+          </div>
 
-      {/* Tandai Lunas — hanya untuk status Ditagih (belum bayar tapi sudah dientry) */}
-      {tier === "ditagih" && onTandaiLunas && (
-        <button
-          onClick={() => onTandaiLunas(t)}
-          style={{
-            width: "100%", height: 48, borderRadius: 8,
-            border: "none", background: "var(--color-lunas)",
-            color: "white", cursor: "pointer",
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-            fontSize: 13, fontWeight: 700,
-          }}
-        >
+          {/* Tanggal entry / bayar */}
+          <div style={{
+            display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 12px",
+            marginTop: 10, paddingTop: 8, borderTop: "1px dashed var(--color-border)",
+            fontSize: 13, color: "var(--color-txt3)",
+          }}>
+            <span>Entry: {formatTanggal(t.tanggalEntry)}</span>
+            {tier === "lunas" && Boolean(t.tanggalBayar) && <span>Bayar: {formatTanggal(t.tanggalBayar)}</span>}
+          </div>
+        </div>
+      )}
+
+      {/* Tandai Lunas — hanya untuk tagihan nyata yang belum bayar (sudah dientry) */}
+      {showTandaiLunas && (
+        <button className="btn-success btn-sm" style={{ marginTop: 12 }} onClick={() => onTandaiLunas!(t)}>
           <CheckCircle2 size={16} /> Tandai Lunas — Warga Sudah Bayar
         </button>
       )}
 
       {/* Aksi — hanya tampil untuk tagihan nyata (bukan virtual) */}
       {(onShare || onDownload) && (
-        <div className="row-8">
+        <div style={{ display: "grid", gridTemplateColumns: onShare && onDownload ? "1fr 1fr" : "1fr", gap: 8, marginTop: showTandaiLunas ? 8 : 12 }}>
           {onShare && (
-            <button
-              onClick={() => onShare(t)}
-              style={{
-                flex: 1, height: 48, borderRadius: 8, border: "1px solid var(--color-border)",
-                background: "var(--color-bg)", color: "var(--color-primary)", cursor: "pointer",
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                fontSize: 13, fontWeight: 600,
-              }}
-            >
-              <Share2 size={14} /> Bagikan WA
+            <button className="btn-secondary btn-sm" onClick={() => onShare(t)}>
+              <Share2 size={15} /> Bagikan WA
             </button>
           )}
           {onDownload && (
-            <button
-              onClick={() => onDownload(t)}
-              style={{
-                width: 48, height: 48, borderRadius: 8, border: "1px solid var(--color-border)",
-                background: "var(--color-bg)", color: "var(--color-txt3)", cursor: "pointer",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >
-              <Download size={14} />
+            <button className="btn-secondary btn-sm" onClick={() => onDownload(t)}>
+              <Download size={15} /> Unduh PDF
             </button>
           )}
         </div>

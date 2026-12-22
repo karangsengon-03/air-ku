@@ -1,7 +1,7 @@
 /**
  * settings.ts — Tipe konfigurasi aplikasi & tarif
  */
-import type { ModeTunggakan, FirestoreTs } from './common';
+import type { FirestoreTs } from './common';
 
 /** Tipe perhitungan per blok */
 export type TipeBlok = 'per_m3' | 'flat';
@@ -33,7 +33,6 @@ export interface AppSettings {
   modeTarifGlobal: 'meter' | 'rata'; // aktif jika modeTarif === 'global'
   modePembayaran: ModePembayaran; // 'per_member' | 'global_lunas' | 'global_tagihan'
   nomorSambunganAkhir: number;   // batas atas alokasi nomor sambungan, default 100
-  modeTunggakan: ModeTunggakan;
   dusunList: string[];
   rtPerDusun: Record<string, string[]>;
   namaOrganisasi: string;
@@ -56,7 +55,6 @@ export const defaultSettings: AppSettings = {
   modeTarifGlobal: 'meter',
   modePembayaran: 'per_member',
   nomorSambunganAkhir: 100,
-  modeTunggakan: 'mandiri',
   dusunList: [],
   rtPerDusun: {},
   namaOrganisasi: 'PAM Desa',

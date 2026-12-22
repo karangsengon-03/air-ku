@@ -3,9 +3,9 @@
 // ─── Chart Colors ─────────────────────────────────────────────────────────────
 // Recharts butuh hex literal (tidak bisa pakai CSS var).
 // Didefinisikan sebagai konstanta agar mudah diubah jika tema berubah.
-const CHART_BLUE = "#0369A1";       // sama dengan --color-primary
-const CHART_BLUE_LIGHT = "#0284C7"; // sama dengan --color-accent
-const CHART_BROWN = "#92400E";      // sama dengan --color-tunggakan
+const CHART_BLUE = "#2F7BEA";       // biru seri utama (selaras prototipe)
+const CHART_BLUE_LIGHT = "#1A7FE0"; // sama dengan --color-accent
+const CHART_BROWN = "#F59E0B";      // sama dengan --color-tunggakan (amber)
 
 import { useState } from "react";
 import {
@@ -19,7 +19,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "@/store/useAppStore";
 import { getTagihanByTahun, getOperasionalByTahun } from "@/lib/db";
 import { MONTHS } from "@/lib/constants";
-import { TooltipRp, TooltipM3, SectionHeader, TopPelangganList } from "./GrafikCharts";
+import { formatRp } from "@/lib/helpers";
+import EmptyState from "@/components/ui/EmptyState";
+import { TooltipRp, TooltipM3, SectionHeader, TopPelangganList, BarisAngka, formatAngkaSingkat } from "./GrafikCharts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface BulanData {
@@ -84,6 +86,8 @@ async function fetchGrafikData(tahun: number, activeBulan: number): Promise<Graf
 export default function GrafikView() {
   const { activeTahun, activeBulan, firebaseUser } = useAppStore();
   const [selectedTahun, setSelectedTahun] = useState(activeTahun);
+  const [semuaM3, setSemuaM3] = useState(false); // v1.8.2: tampilkan angka di semua titik (Tren Pemakaian)
+  const [semuaRp, setSemuaRp] = useState(false); // v1.8.2: tampilkan angka di semua batang (Tren Pendapatan)
 
   const { data, isLoading, isError, refetch } = useQuery<GrafikResult>({
     queryKey: ["grafik", selectedTahun, activeBulan],
@@ -107,56 +111,74 @@ export default function GrafikView() {
       <div className="flex flex-col items-center gap-3 py-16">
         <BarChart2 size={36} style={{ color: "var(--color-txt3)" }} />
         <p style={{ color: "var(--color-belum)", fontSize: 13 }}>Gagal memuat data grafik.</p>
-        <button className="btn-secondary" style={{ height: 44 }} onClick={() => refetch()}>Coba Lagi</button>
+        <button type="button" className="btn-secondary btn-sm" style={{ width: "auto" }} onClick={() => refetch()}>Coba Lagi</button>
       </div>
     );
   }
 
   const { bulanData, dusunData, topPelanggan } = data;
   const noData = bulanData.every((d) => d.m3 === 0 && d.pendapatan === 0);
+  // Total setahun (tampilan saja — dijumlahkan dari data bulanan yang sama)
+  const totalTerkumpul = bulanData.reduce((a, d) => a + d.pendapatan, 0);
+  const totalBersih = bulanData.reduce((a, d) => a + d.bersih, 0);
 
   return (
     <div className="col-12 animate-fade-in-up">
 
       {/* Navigasi Tahun */}
-      <div className="flex items-center gap-2 mb-5">
-        <button onClick={() => setSelectedTahun((y) => y - 1)} aria-label="Tahun sebelumnya" className="btn-ghost" style={{ height: 48, width: 48, padding: 0 }}>
-          <ChevronLeft size={20} />
+      <div className="per-bar">
+        <button type="button" onClick={() => setSelectedTahun((y) => y - 1)} aria-label="Tahun sebelumnya" className="per-nav">
+          <ChevronLeft size={20} aria-hidden="true" />
         </button>
-        <div className="card flex-1 flex items-center justify-center gap-2 font-bold text-sm" style={{ height: 44, color: "var(--color-primary)" }}>
-          <TrendingUp size={16} /> Tren {selectedTahun}
+        <div className="per-label">
+          <TrendingUp size={16} aria-hidden="true" /> Tren {selectedTahun}
         </div>
-        <button onClick={() => setSelectedTahun((y) => y + 1)} aria-label="Tahun berikutnya" className="btn-ghost" style={{ height: 48, width: 48, padding: 0 }}>
-          <ChevronRight size={20} />
+        <button type="button" onClick={() => setSelectedTahun((y) => y + 1)} aria-label="Tahun berikutnya" className="per-nav">
+          <ChevronRight size={20} aria-hidden="true" />
         </button>
       </div>
 
       {noData ? (
-        <div className="flex flex-col items-center gap-3 py-12">
-          <BarChart2 size={36} style={{ color: "var(--color-txt3)" }} />
-          <p style={{ color: "var(--color-txt3)", fontSize: 13 }}>Belum ada data untuk tahun {selectedTahun}.</p>
-        </div>
+        <EmptyState icon={<BarChart2 size={34} />} title={`Belum ada data untuk tahun ${selectedTahun}.`} />
       ) : (
         <>
+          {/* Ringkasan setahun */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="card card-pad">
+              <div className="label-sm">Terkumpul {selectedTahun}</div>
+              <b className="mono" style={{ display: "block", fontSize: 16, marginTop: 4, color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
+            </div>
+            <div className="card card-pad">
+              <div className="label-sm">Bersih {selectedTahun}</div>
+              <b className="mono" style={{ display: "block", fontSize: 16, marginTop: 4, color: totalBersih >= 0 ? "var(--color-ok-text)" : "var(--color-belum)" }}>{formatRp(totalBersih)}</b>
+            </div>
+          </div>
+
           {/* Chart 1: Tren pemakaian m³ */}
-          <div className="card" style={{ padding: "14px 16px" }}>
+          <div className="card card-pad">
             <SectionHeader icon={<Droplets size={16} />} title={`Tren Pemakaian Air ${selectedTahun}`} />
             <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={bulanData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              <LineChart data={bulanData} margin={{ top: semuaM3 ? 18 : 4, right: semuaM3 ? 18 : 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                 <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt3)" }} />
                 <YAxis tick={{ fontSize: 12, fill: "var(--color-txt3)" }} tickFormatter={(v) => `${v}m³`} width={42} />
                 <Tooltip content={<TooltipM3 />} />
-                <Line type="monotone" dataKey="m3" name="Pemakaian" stroke={CHART_BLUE} strokeWidth={2.5} dot={{ r: 3, fill: CHART_BLUE }} activeDot={{ r: 5 }} />
+                <Line
+                  type="monotone" dataKey="m3" name="Pemakaian" stroke={CHART_BLUE} strokeWidth={2.5}
+                  dot={{ r: 3, fill: CHART_BLUE }} activeDot={{ r: 5 }}
+                  label={semuaM3 ? { position: "top", fontSize: 10, fontWeight: 700, fill: CHART_BLUE } : false}
+                  isAnimationActive={!semuaM3}
+                />
               </LineChart>
             </ResponsiveContainer>
+            <BarisAngka aktif={semuaM3} onToggle={() => setSemuaM3((v) => !v)} />
           </div>
 
           {/* Chart 2: Tren Pendapatan */}
-          <div className="card" style={{ padding: "14px 16px" }}>
+          <div className="card card-pad">
             <SectionHeader icon={<BarChart2 size={16} />} title={`Tren Pendapatan ${selectedTahun}`} />
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={bulanData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }} barSize={14}>
+              <BarChart data={bulanData} margin={{ top: semuaRp ? 18 : 4, right: semuaRp ? 14 : 8, bottom: 0, left: 0 }} barSize={14}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                 <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt3)" }} />
                 <YAxis
@@ -166,17 +188,22 @@ export default function GrafikView() {
                 />
                 <Tooltip content={<TooltipRp />} />
                 <Legend wrapperStyle={{ fontSize: 13, paddingTop: 8 }} iconType="circle" iconSize={8} />
-                <Bar dataKey="pendapatan" name="Terkumpul" fill={CHART_BLUE} radius={[3, 3, 0, 0]} />
+                <Bar
+                  dataKey="pendapatan" name="Terkumpul" fill={CHART_BLUE} radius={[3, 3, 0, 0]}
+                  label={semuaRp ? { position: "top", fontSize: 9, fontWeight: 700, fill: CHART_BLUE, formatter: (v: unknown) => formatAngkaSingkat(Number(v)) } : false}
+                  isAnimationActive={!semuaRp}
+                />
                 {bulanData.some((d) => d.operasional > 0) && (
                   <Bar dataKey="operasional" name="Operasional" fill={CHART_BROWN} radius={[3, 3, 0, 0]} />
                 )}
               </BarChart>
             </ResponsiveContainer>
+            <BarisAngka aktif={semuaRp} onToggle={() => setSemuaRp((v) => !v)} />
           </div>
 
           {/* Chart 3: Per Dusun */}
           {dusunData.length > 1 && (
-            <div className="card" style={{ padding: "14px 16px" }}>
+            <div className="card card-pad">
               <SectionHeader icon={<BarChart2 size={16} />} title={`Pemakaian per Dusun — ${MONTHS[activeBulan - 1]} ${selectedTahun}`} />
               <ResponsiveContainer width="100%" height={Math.max(160, dusunData.length * 44)}>
                 <BarChart data={dusunData} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 8 }} barSize={18}>
@@ -192,13 +219,13 @@ export default function GrafikView() {
 
           {/* List: Top 5 pemakaian */}
           {topPelanggan.length > 0 && (
-            <div className="card" style={{ padding: "14px 16px" }}>
+            <div className="card card-pad">
               <SectionHeader icon={<Trophy size={16} />} title={`Top Pemakaian — ${MONTHS[activeBulan - 1]} ${selectedTahun}`} />
               <TopPelangganList data={topPelanggan} />
             </div>
           )}
 
-          <button onClick={() => refetch()} className="btn-ghost w-full" style={{ height: 48, fontSize: 13 }}>
+          <button type="button" onClick={() => refetch()} className="btn-ghost">
             Perbarui Data
           </button>
         </>

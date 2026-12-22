@@ -2,7 +2,7 @@
 // Unit test untuk semua fungsi di lib/helpers.ts
 // Jalankan: npm test
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Timestamp } from "firebase/firestore";
 import {
   formatRp,
@@ -22,7 +22,12 @@ import {
   isMemberTerdaftarSaatPeriode,
   buildRekapRows,
   toDateInputValue,
+  getFasePeriodeTagihan,
+  getStatusTampil,
+  susunRiwayatBulan,
+  type FasePeriode,
 } from "../helpers";
+import { TANGGAL_MULAI_PERIODE_TAGIHAN } from "../constants";
 import type { Member, Tagihan } from "../../types";
 
 // ─── Mock firebase/firestore ─────────────────────────────────────────────────
@@ -755,5 +760,345 @@ describe("buildRekapRows", () => {
     const members = [baseMember({ id: "m1", status: "nonaktif" })];
     const rows = buildRekapRows([], members, 6, 2026, 8, 2026);
     expect(rows).toHaveLength(0);
+  });
+});
+
+// ─── Periode Tagihan v1.8.0 (SPEC §4, uji T1–T3) ─────────────────────────────
+
+// T1 — getFasePeriodeTagihan: tabel kasus. Batas Menunggak dinamis (hari terakhir bulan − 1):
+// Sep (30 hari) → periode 20–28, menunggak 29 · Okt (31 hari) → 20–29, menunggak 30 ·
+// Feb 2027 (28 hari) → 20–26, menunggak 27 · Feb 2028 (29 hari) → 20–27, menunggak 28.
+describe("getFasePeriodeTagihan (T1)", () => {
+  it("konstanta mulai periode tagihan = 20", () => {
+    expect(TANGGAL_MULAI_PERIODE_TAGIHAN).toBe(20);
+  });
+
+  // [deskripsi, bulan, tahun, hariIni, fase yang diharapkan] — bulan tagihan = bulan hari ini
+  const bulanSama: Array<[string, number, number, number, FasePeriode]> = [
+    ["Sep 2026 tgl 1", 9, 2026, 1, "belum-periode"],
+    ["Sep 2026 tgl 19", 9, 2026, 19, "belum-periode"],
+    ["Sep 2026 tgl 20", 9, 2026, 20, "periode"],
+    ["Sep 2026 tgl 28", 9, 2026, 28, "periode"],
+    ["Sep 2026 tgl 29", 9, 2026, 29, "lewat-batas"],
+    ["Sep 2026 tgl 30", 9, 2026, 30, "lewat-batas"],
+    ["Okt 2026 tgl 19", 10, 2026, 19, "belum-periode"],
+    ["Okt 2026 tgl 20", 10, 2026, 20, "periode"],
+    ["Okt 2026 tgl 29", 10, 2026, 29, "periode"],
+    ["Okt 2026 tgl 30", 10, 2026, 30, "lewat-batas"],
+    ["Okt 2026 tgl 31", 10, 2026, 31, "lewat-batas"],
+    ["Feb 2027 tgl 19", 2, 2027, 19, "belum-periode"],
+    ["Feb 2027 tgl 20", 2, 2027, 20, "periode"],
+    ["Feb 2027 tgl 26", 2, 2027, 26, "periode"],
+    ["Feb 2027 tgl 27", 2, 2027, 27, "lewat-batas"],
+    ["Feb 2027 tgl 28", 2, 2027, 28, "lewat-batas"],
+    ["Feb 2028 (kabisat) tgl 19", 2, 2028, 19, "belum-periode"],
+    ["Feb 2028 (kabisat) tgl 20", 2, 2028, 20, "periode"],
+    ["Feb 2028 (kabisat) tgl 27", 2, 2028, 27, "periode"],
+    ["Feb 2028 (kabisat) tgl 28", 2, 2028, 28, "lewat-batas"],
+    ["Feb 2028 (kabisat) tgl 29", 2, 2028, 29, "lewat-batas"],
+  ];
+  it.each(bulanSama)("bulan yang sama — %s → %s", (_d, bulan, tahun, hari, harapan) => {
+    expect(getFasePeriodeTagihan(bulan, tahun, bulan, tahun, hari)).toBe(harapan);
+  });
+
+  // [deskripsi, bulan tagihan, tahun tagihan, bulan hari ini, tahun hari ini, hariIni, fase]
+  const lintasBulan: Array<[string, number, number, number, number, number, FasePeriode]> = [
+    ["bulan lampau (Agu 2026, hari ini Sep tgl 1)", 8, 2026, 9, 2026, 1, "lewat-batas"],
+    ["bulan lampau (Jun 2026, hari ini Sep tgl 15)", 6, 2026, 9, 2026, 15, "lewat-batas"],
+    ["bulan depan (Okt 2026, hari ini Sep tgl 30)", 10, 2026, 9, 2026, 30, "belum-periode"],
+    ["bulan depan (Okt 2026, hari ini Sep tgl 1)", 10, 2026, 9, 2026, 1, "belum-periode"],
+    ["lintas tahun lampau (Des 2025, hari ini Jan 2026 tgl 5)", 12, 2025, 1, 2026, 5, "lewat-batas"],
+    ["lintas tahun lampau (Des 2026, hari ini Jan 2027 tgl 25)", 12, 2026, 1, 2027, 25, "lewat-batas"],
+    ["lintas tahun depan (Jan 2027, hari ini Des 2026 tgl 31)", 1, 2027, 12, 2026, 31, "belum-periode"],
+    ["tahun depan, bulan lebih awal (Mar 2027, hari ini Sep 2026 tgl 28)", 3, 2027, 9, 2026, 28, "belum-periode"],
+    ["tahun lampau, bulan lebih akhir (Nov 2025, hari ini Mar 2026 tgl 1)", 11, 2025, 3, 2026, 1, "lewat-batas"],
+  ];
+  it.each(lintasBulan)("%s → %s", (_d, bulan, tahun, bulanAktif, tahunAktif, hari, harapan) => {
+    expect(getFasePeriodeTagihan(bulan, tahun, bulanAktif, tahunAktif, hari)).toBe(harapan);
+  });
+
+  describe("tanpa argumen hariIni → memakai tanggal sistem", () => {
+    afterEach(() => { vi.useRealTimers(); });
+    it("tgl 19 → belum-periode, tgl 20 → periode, tgl 29 → lewat-batas (Sep 2026)", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 8, 19, 12, 0, 0));
+      expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("belum-periode");
+      vi.setSystemTime(new Date(2026, 8, 20, 12, 0, 0));
+      expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("periode");
+      vi.setSystemTime(new Date(2026, 8, 29, 12, 0, 0));
+      expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("lewat-batas");
+    });
+  });
+
+  it("untuk setiap bulan 2026–2028 urutan fase naik: 19 hari belum-periode, lalu periode, lalu lewat-batas", () => {
+    for (let tahun = 2026; tahun <= 2028; tahun++) {
+      for (let bulan = 1; bulan <= 12; bulan++) {
+        const jumlahHari = getJumlahHariDalamBulan(bulan, tahun);
+        const batas = getBatasMenunggakTanggal(bulan, tahun);
+        const hitung: Record<FasePeriode, number> = { "belum-periode": 0, periode: 0, "lewat-batas": 0 };
+        let urutanSebelumnya = 0;
+        const urutan: Record<FasePeriode, number> = { "belum-periode": 0, periode: 1, "lewat-batas": 2 };
+        for (let hari = 1; hari <= jumlahHari; hari++) {
+          const fase = getFasePeriodeTagihan(bulan, tahun, bulan, tahun, hari);
+          hitung[fase]++;
+          expect(urutan[fase]).toBeGreaterThanOrEqual(urutanSebelumnya); // tidak pernah mundur
+          urutanSebelumnya = urutan[fase];
+        }
+        expect(hitung["belum-periode"]).toBe(TANGGAL_MULAI_PERIODE_TAGIHAN - 1);
+        expect(hitung.periode).toBe(batas - TANGGAL_MULAI_PERIODE_TAGIHAN);
+        expect(hitung["lewat-batas"]).toBe(jumlahHari - batas + 1);
+        expect(hitung.periode).toBeGreaterThan(0); // jendela periode tidak pernah kosong (Feb terpendek: 20–26)
+      }
+    }
+  });
+});
+
+// T2 — invarian: fase === 'lewat-batas' ⇔ isMenunggak(...) untuk SEMUA hari pada semua bulan 2026–2028
+// (termasuk Feb 2028 kabisat). "Hari ini" digeser dengan fake timers; bulan tagihan dicoba untuk
+// seluruh 36 bulan 2026–2028 (lampau, sama, depan, lintas tahun). Argumen hariIni eksplisit harus
+// memberi hasil sama dengan bawaan.
+describe("invarian fase periode ⇔ isMenunggak (T2)", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("fase 'lewat-batas' ⇔ isMenunggak untuk setiap hari 2026–2028 × setiap bulan tagihan 2026–2028", () => {
+    vi.useFakeTimers();
+    const selisih: string[] = [];
+    let dibandingkan = 0;
+    let hariDiuji = 0;
+    for (let tahunH = 2026; tahunH <= 2028; tahunH++) {
+      for (let bulanH = 1; bulanH <= 12; bulanH++) {
+        const jumlahHari = getJumlahHariDalamBulan(bulanH, tahunH);
+        for (let hari = 1; hari <= jumlahHari; hari++) {
+          vi.setSystemTime(new Date(tahunH, bulanH - 1, hari, 12, 0, 0));
+          hariDiuji++;
+          for (let tahunT = 2026; tahunT <= 2028; tahunT++) {
+            for (let bulanT = 1; bulanT <= 12; bulanT++) {
+              const fase = getFasePeriodeTagihan(bulanT, tahunT, bulanH, tahunH);
+              const faseEksplisit = getFasePeriodeTagihan(bulanT, tahunT, bulanH, tahunH, hari);
+              const menunggak = isMenunggak(bulanT, tahunT, bulanH, tahunH);
+              dibandingkan++;
+              if ((fase === "lewat-batas") !== menunggak || fase !== faseEksplisit) {
+                selisih.push(`hari ini ${tahunH}-${bulanH}-${hari}, tagihan ${tahunT}-${bulanT}: fase=${fase}, isMenunggak=${menunggak}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(hariDiuji).toBe(365 + 365 + 366); // 2026, 2027, 2028 (kabisat)
+    expect(dibandingkan).toBe(1096 * 36);
+    expect(selisih).toEqual([]);
+  });
+});
+
+// T3 — getStatusTampil: seluruh 6 baris matriks SPEC §4.3 (+ penjaga tambahan)
+describe("getStatusTampil (T3)", () => {
+  it("baris 1 — dokumen ada & lunas → Lunas di fase apa pun (juga sebelum periode)", () => {
+    for (const fase of ["belum-periode", "periode", "lewat-batas"] as FasePeriode[]) {
+      expect(getStatusTampil("lunas", true, fase)).toStrictEqual({ tier: "lunas", label: "Lunas" });
+    }
+  });
+
+  it("baris 2 — dokumen ada, belum bayar, belum-periode / periode → Ditagih", () => {
+    expect(getStatusTampil("belum", true, "belum-periode")).toStrictEqual({ tier: "ditagih", label: "Ditagih" });
+    expect(getStatusTampil("belum", true, "periode")).toStrictEqual({ tier: "ditagih", label: "Ditagih" });
+  });
+
+  it("baris 3 — dokumen ada, belum bayar, lewat-batas → Menunggak (nominal nyata, tanpa penanda)", () => {
+    expect(getStatusTampil("belum", true, "lewat-batas")).toStrictEqual({ tier: "menunggak", label: "Menunggak" });
+  });
+
+  it("baris 4 — tanpa dokumen, belum-periode → netral 'Belum Periode'", () => {
+    expect(getStatusTampil("belum", false, "belum-periode")).toStrictEqual({ tier: "netral", label: "Belum Periode" });
+  });
+
+  it("baris 5 — tanpa dokumen, periode → gaya ditagih (amber) berlabel 'Perlu Dientry'", () => {
+    expect(getStatusTampil("belum", false, "periode")).toStrictEqual({ tier: "ditagih", label: "Perlu Dientry" });
+  });
+
+  it("baris 6 — tanpa dokumen, lewat-batas → Menunggak + penanda 'Perlu Dientry'", () => {
+    expect(getStatusTampil("belum", false, "lewat-batas")).toStrictEqual({
+      tier: "menunggak", label: "Menunggak", penanda: "Perlu Dientry",
+    });
+  });
+
+  it("penanda hanya muncul pada Menunggak tanpa dokumen", () => {
+    for (const status of ["lunas", "belum"] as const) {
+      for (const ada of [true, false]) {
+        for (const fase of ["belum-periode", "periode", "lewat-batas"] as FasePeriode[]) {
+          const hasil = getStatusTampil(status, ada, fase);
+          const harusAda = status === "belum" && !ada && fase === "lewat-batas";
+          expect(hasil.penanda !== undefined).toBe(harusAda);
+        }
+      }
+    }
+  });
+
+  it("tier 'menunggak' ⇔ fase 'lewat-batas' untuk semua pelanggan yang belum lunas", () => {
+    for (const ada of [true, false]) {
+      for (const fase of ["belum-periode", "periode", "lewat-batas"] as FasePeriode[]) {
+        expect(getStatusTampil("belum", ada, fase).tier === "menunggak").toBe(fase === "lewat-batas");
+      }
+    }
+  });
+});
+
+// ─── T6 susunRiwayatBulan (v1.8.0 Tahap 2) ───────────────────────────────────
+describe("susunRiwayatBulan (T6)", () => {
+  // Pelanggan AKTIF yang terdaftar 10 Juni 2026.
+  const memberJuni = {
+    status: "aktif" as const,
+    tanggalTerdaftar: makeTimestampLike(new Date(2026, 5, 10)),
+    createdAt: undefined,
+    tanggalNonaktif: undefined,
+  };
+
+  const dok = (bulan: number, tahun: number, extra: Partial<Tagihan> = {}): Tagihan =>
+    ({
+      id: `t-${tahun}-${bulan}`,
+      nomorTagihan: `TAG-${tahun}${bulan}`,
+      memberId: "m1",
+      memberNama: "Budi",
+      bulan,
+      tahun,
+      meterAwal: 10,
+      meterAkhir: 25,
+      pemakaian: 15,
+      total: 45000,
+      status: "lunas",
+      ...extra,
+    }) as Tagihan;
+
+  const ringkas = (rows: ReturnType<typeof susunRiwayatBulan>) =>
+    rows.map((r) => `${r.tahun}-${r.bulan}|${r.adaDokumen ? "dok" : "virtual"}|${r.status.label}${r.status.penanda ? "+" + r.status.penanda : ""}`);
+
+  it("terdaftar Juni, dokumen hanya Juni, hari ini 10 Sep → Sep 'Belum Periode', Agu/Jul 'Menunggak+Perlu Dientry', Jun = dokumen", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026)], 9, 2026, 10);
+    expect(ringkas(rows)).toEqual([
+      "2026-9|virtual|Belum Periode",
+      "2026-8|virtual|Menunggak+Perlu Dientry",
+      "2026-7|virtual|Menunggak+Perlu Dientry",
+      "2026-6|dok|Lunas",
+    ]);
+  });
+
+  it("hari ini 25 Sep → Sep 'Perlu Dientry' (tanpa penanda, gaya ditagih)", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026)], 9, 2026, 25);
+    expect(rows[0].status).toStrictEqual({ tier: "ditagih", label: "Perlu Dientry" });
+    expect(rows[0].fase).toBe("periode");
+    expect(rows[1].status.label).toBe("Menunggak");
+  });
+
+  it("hari ini 29 Sep → Sep ikut Menunggak + penanda 'Perlu Dientry'", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026)], 9, 2026, 29);
+    expect(rows[0].status).toStrictEqual({ tier: "menunggak", label: "Menunggak", penanda: "Perlu Dientry" });
+  });
+
+  it("baris tanpa dokumen: Rp 0, tanpa pemakaian, bukan iuran rata", () => {
+    const [sep] = susunRiwayatBulan(memberJuni, [dok(6, 2026)], 9, 2026, 10);
+    expect(sep).toMatchObject({ adaDokumen: false, total: 0, pemakaian: 0, iuranRata: false, fase: "belum-periode" });
+    expect(sep.kunci).toBe("virtual-2026-9");
+  });
+
+  it("dokumen: nominal & pemakaian nyata; status mengikuti matriks (belum bayar lewat-batas → Menunggak tanpa penanda)", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026, { status: "belum" })], 9, 2026, 10);
+    const jun = rows.find((r) => r.bulan === 6)!;
+    expect(jun).toMatchObject({ adaDokumen: true, total: 45000, pemakaian: 15, kunci: "t-2026-6", iuranRata: false });
+    expect(jun.status).toStrictEqual({ tier: "menunggak", label: "Menunggak" });
+  });
+
+  it("dokumen belum bayar pada bulan berjalan fase periode → 'Ditagih' (bukan 'Belum')", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(9, 2026, { status: "belum" })], 9, 2026, 25);
+    expect(rows[0].status).toStrictEqual({ tier: "ditagih", label: "Ditagih" });
+  });
+
+  it("meter 0 → 0 ditandai iuranRata; meter berselisih tidak", () => {
+    const rows = susunRiwayatBulan(
+      memberJuni,
+      [dok(6, 2026, { meterAwal: 0, meterAkhir: 0, pemakaian: 0, total: 20000 }), dok(7, 2026)],
+      9, 2026, 10
+    );
+    expect(rows.find((r) => r.bulan === 6)!.iuranRata).toBe(true);
+    expect(rows.find((r) => r.bulan === 7)!.iuranRata).toBe(false);
+  });
+
+  it("dokumen bulan depan (entry lebih awal) dan sebelum tanggal terdaftar TIDAK disembunyikan", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(5, 2026), dok(10, 2026, { status: "belum" })], 9, 2026, 10);
+    expect(rows.map((r) => `${r.tahun}-${r.bulan}`)).toEqual(["2026-10", "2026-9", "2026-8", "2026-7", "2026-6", "2026-5"]);
+    expect(rows[0]).toMatchObject({ adaDokumen: true, fase: "belum-periode" });
+    expect(rows[0].status.label).toBe("Ditagih");
+  });
+
+  it("urutan terbaru di atas lintas tahun: daftar Nov 2025, hari ini 5 Feb 2026", () => {
+    const member = { ...memberJuni, tanggalTerdaftar: makeTimestampLike(new Date(2025, 10, 5)) };
+    const rows = susunRiwayatBulan(member, [], 2, 2026, 5);
+    expect(rows.map((r) => `${r.tahun}-${r.bulan}`)).toEqual(["2026-2", "2026-1", "2025-12", "2025-11"]);
+    expect(rows.every((r) => !r.adaDokumen)).toBe(true);
+  });
+
+  it("pelanggan baru bulan ini → hanya satu baris (bulan berjalan)", () => {
+    const member = { ...memberJuni, tanggalTerdaftar: makeTimestampLike(new Date(2026, 8, 3)) };
+    expect(ringkas(susunRiwayatBulan(member, [], 9, 2026, 10))).toEqual(["2026-9|virtual|Belum Periode"]);
+  });
+
+  it("terdaftar di bulan depan → tidak ada baris turunan", () => {
+    const member = { ...memberJuni, tanggalTerdaftar: makeTimestampLike(new Date(2026, 9, 3)) };
+    expect(susunRiwayatBulan(member, [], 9, 2026, 10)).toEqual([]);
+  });
+
+  it("tanpa tanggalTerdaftar & createdAt → hanya bulan berjalan (sama seperti TunggakanView)", () => {
+    const member = { status: "aktif" as const, tanggalTerdaftar: undefined, createdAt: undefined, tanggalNonaktif: undefined };
+    expect(ringkas(susunRiwayatBulan(member, [], 9, 2026, 25))).toEqual(["2026-9|virtual|Perlu Dientry"]);
+  });
+
+  it("batas atas: aktif tetapi bertanggalNonaktif Agustus → tidak ada baris turunan setelah Agustus", () => {
+    const member = { ...memberJuni, tanggalNonaktif: makeTimestampLike(new Date(2026, 7, 15)) };
+    const rows = susunRiwayatBulan(member, [], 9, 2026, 10);
+    expect(rows.map((r) => `${r.tahun}-${r.bulan}`)).toEqual(["2026-8", "2026-7", "2026-6"]);
+  });
+
+  it("pelanggan non-aktif / pindah → hanya dokumen nyata, tanpa baris turunan", () => {
+    for (const status of ["nonaktif", "pindah"] as const) {
+      const member = { ...memberJuni, status, tanggalNonaktif: makeTimestampLike(new Date(2026, 7, 15)) };
+      expect(susunRiwayatBulan(member, [], 9, 2026, 10)).toEqual([]);
+      const rows = susunRiwayatBulan(member, [dok(6, 2026), dok(7, 2026)], 9, 2026, 10);
+      expect(rows.map((r) => `${r.bulan}|${r.adaDokumen}`)).toEqual(["7|true", "6|true"]);
+    }
+  });
+
+  it("kunci unik; dua dokumen pada bulan yang sama sama-sama tampil (tidak ada data hilang)", () => {
+    const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026, { id: "a" }), dok(6, 2026, { id: "b" })], 9, 2026, 10);
+    expect(rows.filter((r) => r.bulan === 6).map((r) => r.kunci).sort()).toEqual(["a", "b"]);
+    expect(new Set(rows.map((r) => r.kunci)).size).toBe(rows.length);
+  });
+
+  it("tidak mengubah masukan", () => {
+    const masukan = [dok(7, 2026), dok(6, 2026)];
+    const salinan = [...masukan];
+    susunRiwayatBulan(memberJuni, masukan, 9, 2026, 10);
+    expect(masukan).toEqual(salinan);
+  });
+
+  it("pelanggan AKTIF KEMBALI (reaktivasi): baris turunan dihitung dari tanggal terdaftar SAAT INI; dokumen lama tetap tampil", () => {
+    // Aktif Mar–Apr (ada dokumen), nonaktif Mei–Jul, aktif kembali 12 Agu (tanggalTerdaftar diperbarui ke Agu).
+    const member = { ...memberJuni, tanggalTerdaftar: makeTimestampLike(new Date(2026, 7, 12)) };
+    const rows = susunRiwayatBulan(member, [dok(3, 2026), dok(4, 2026)], 9, 2026, 29);
+    expect(ringkas(rows)).toEqual([
+      "2026-9|virtual|Menunggak+Perlu Dientry",
+      "2026-8|virtual|Menunggak+Perlu Dientry",
+      "2026-4|dok|Lunas",
+      "2026-3|dok|Lunas",
+    ]); // tidak ada baris turunan untuk Mei–Jul (masa nonaktif)
+  });
+
+  it("konsisten dengan getStatusTampil + getFasePeriodeTagihan untuk setiap baris (satu sumber label)", () => {
+    for (const hari of [1, 19, 20, 28, 29, 30]) {
+      const rows = susunRiwayatBulan(memberJuni, [dok(6, 2026, { status: "belum" })], 9, 2026, hari);
+      for (const r of rows) {
+        const fase = getFasePeriodeTagihan(r.bulan, r.tahun, 9, 2026, hari);
+        expect(r.fase).toBe(fase);
+        expect(r.status).toStrictEqual(getStatusTampil("belum", r.adaDokumen, fase));
+      }
+    }
   });
 });

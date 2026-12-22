@@ -1,11 +1,14 @@
 "use client";
-import { CheckCircle2, Clock, Trash2 } from "lucide-react";
-import { formatRp } from "@/lib/helpers";
+import { AlertTriangle, CheckCircle2, Clock, Trash2 } from "lucide-react";
+import { formatRp, formatM3 } from "@/lib/helpers";
 import { Tagihan } from "@/types";
+import Banner from "@/components/ui/Banner";
 
 interface EntryAlreadyPaidProps {
   sudahAda: Tagihan;
   isAdmin: boolean;
+  /** Bulan tagihan ini sudah lewat batas bayar (tampilan saja). */
+  menunggak: boolean;
   onHapus: (t: Tagihan) => void;
   onTandaiLunas: (t: Tagihan) => void;
   onReset: () => void;
@@ -14,6 +17,7 @@ interface EntryAlreadyPaidProps {
 export default function EntryAlreadyPaid({
   sudahAda,
   isAdmin,
+  menunggak,
   onHapus,
   onTandaiLunas,
   onReset,
@@ -21,69 +25,46 @@ export default function EntryAlreadyPaid({
   const tanggalEntry =
     (sudahAda.tanggalEntry as unknown as { seconds: number })?.seconds * 1000 || 0;
   const isDitagih = sudahAda.status === "belum";
+  const lewatBatas = isDitagih && menunggak;
+  const isIuranRata = sudahAda.meterAwal === 0 && sudahAda.meterAkhir === 0;
 
   return (
-    <div className="card" style={{ padding: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        {isDitagih
-          ? <Clock size={18} style={{ color: "var(--color-tunggakan)" }} />
-          : <CheckCircle2 size={18} style={{ color: "var(--color-lunas)" }} />
-        }
-        <strong style={{ color: isDitagih ? "var(--color-tunggakan)" : "var(--color-lunas)", fontSize: 15 }}>
-          {isDitagih ? "Sudah Ditagih — Belum Bayar" : "Sudah Lunas"}
-        </strong>
-      </div>
+    <div className="col-12">
+      <Banner tone={lewatBatas ? "danger" : isDitagih ? "warn" : "ok"} icon={lewatBatas ? AlertTriangle : isDitagih ? Clock : CheckCircle2}>
+        <strong>{lewatBatas ? "Menunggak — Belum Bayar" : isDitagih ? "Sudah Ditagih — Belum Bayar" : "Sudah Lunas"}</strong>
+      </Banner>
 
-      <div style={{ background: "var(--color-bg)", borderRadius: 10, padding: "14px 16px", marginBottom: 12 }}>
-        <div style={{ fontSize: 20, fontWeight: 900, color: isDitagih ? "var(--color-tunggakan)" : "var(--color-lunas)", fontFamily: "monospace" }}>
-          {formatRp(sudahAda.total)}
-        </div>
-        <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-          Entry: {new Date(tanggalEntry).toLocaleDateString("id-ID")}
-          {sudahAda.catatan && <span> · {sudahAda.catatan}</span>}
+      <div className="card" style={{ padding: "6px 16px" }}>
+        {isIuranRata ? (
+          <div className="kv"><span>Jenis</span><b>Iuran rata</b></div>
+        ) : (
+          <>
+            <div className="kv"><span>Meter</span><b className="mono">{sudahAda.meterAwal} → {sudahAda.meterAkhir}</b></div>
+            <div className="kv"><span>Pakai</span><b className="mono">{formatM3(sudahAda.pemakaian)}</b></div>
+          </>
+        )}
+        <div className="kv"><span>Entry</span><b>{new Date(tanggalEntry).toLocaleDateString("id-ID")}</b></div>
+        {sudahAda.catatan && <div className="kv"><span>Catatan</span><b style={{ fontWeight: 600 }}>{sudahAda.catatan}</b></div>}
+        <div className="kv tot">
+          <span>Total</span>
+          <b className="mono" style={{ color: lewatBatas ? "var(--color-belum)" : isDitagih ? "var(--color-tunggakan)" : "var(--color-lunas)" }}>{formatRp(sudahAda.total)}</b>
         </div>
       </div>
 
       {/* Tombol Tandai Lunas — hanya jika status Ditagih dan user admin */}
       {isDitagih && isAdmin && (
-        <button
-          onClick={() => onTandaiLunas(sudahAda)}
-          style={{
-            width: "100%", height: 52, borderRadius: 8, border: "none",
-            background: "var(--color-lunas)", color: "white",
-            cursor: "pointer", fontSize: 13, fontWeight: 700, marginBottom: 8,
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          }}
-        >
+        <button className="btn-success" onClick={() => onTandaiLunas(sudahAda)}>
           <CheckCircle2 size={16} /> Tandai Lunas — Warga Sudah Bayar
         </button>
       )}
 
-      <div className="row-8">
+      <div style={{ display: "grid", gridTemplateColumns: isAdmin ? "1fr 1fr" : "1fr", gap: 8 }}>
         {isAdmin && (
-          <button
-            onClick={() => onHapus(sudahAda)}
-            style={{
-              flex: 1, height: 48, borderRadius: 8,
-              border: "1px solid var(--color-belum)",
-              background: "rgba(185,28,28,0.07)",
-              color: "var(--color-belum)", cursor: "pointer",
-              fontSize: 13, fontWeight: 700,
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-            }}
-          >
-            <Trash2 size={14} /> Hapus Entry
+          <button className="btn-danger-outline btn-sm" onClick={() => onHapus(sudahAda)}>
+            <Trash2 size={15} /> Hapus Entry
           </button>
         )}
-        <button
-          onClick={onReset}
-          style={{
-            flex: 1, height: 48, borderRadius: 8,
-            border: "1px solid var(--color-border)",
-            background: "var(--color-bg)", color: "var(--color-txt2)",
-            cursor: "pointer", fontSize: 13, fontWeight: 600,
-          }}
-        >
+        <button className="btn-secondary btn-sm" onClick={onReset}>
           Pelanggan Lain
         </button>
       </div>

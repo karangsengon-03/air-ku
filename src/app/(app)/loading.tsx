@@ -5,14 +5,14 @@
 export default function AppLoading() {
   return (
     <div className="col-12" style={{ padding: "12px 12px 80px" }}>
-      {/* Skeleton header card */}
-      <div className="skeleton" style={{ height: "80px", width: "100%" }} />
-      {/* Skeleton list items */}
+      {/* Skeleton kartu ringkasan (hero) */}
+      <div className="skeleton" style={{ height: "112px", width: "100%", borderRadius: "var(--radius)" }} />
+      {/* Skeleton baris daftar */}
       {Array.from({ length: 5 }).map((_, i) => (
         <div
           key={i}
           className="skeleton"
-          style={{ height: "68px", width: "100%", opacity: 1 - i * 0.12 }}
+          style={{ height: "68px", width: "100%", borderRadius: "var(--radius)", opacity: 1 - i * 0.12 }}
         />
       ))}
     </div>

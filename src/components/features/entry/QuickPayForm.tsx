@@ -19,45 +19,33 @@ export default function QuickPayForm({
   qpManualRef, onPresetChange, onManualChange,
 }: QuickPayFormProps) {
   return (
-    <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-      <p style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)" }}>Iuran Rata — {bulanLabel}</p>
-
-      <div style={{
-        background: "rgba(21,128,61,0.06)", border: "1px solid rgba(21,128,61,0.2)",
-        borderRadius: 8, padding: "8px 12px", fontSize: 13, color: "var(--color-txt2)",
-      }}>
-        Ketik <strong>0</strong> untuk pelanggan baru yang belum bayar di bulan ini
+    <div className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
+      <div>
+        <div className="ttl">Iuran Rata — {bulanLabel}</div>
+        <p className="label-sm" style={{ margin: "4px 0 0", lineHeight: 1.5 }}>
+          Ketik <strong>0</strong> untuk pelanggan baru yang belum bayar di bulan ini
+        </p>
       </div>
 
       <div>
-        <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "block", marginBottom: 8 }}>
-          PILIH NOMINAL (ribu Rp)
-        </label>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }}>
+        <span className="fld-label">Pilih nominal (ribu Rp)</span>
+        <div className="pz" style={{ marginTop: 8 }}>
           {/* Preset 0 */}
           <button
+            type="button"
+            className={qpPreset === 0 ? "on zero" : undefined}
+            aria-pressed={qpPreset === 0}
             onClick={() => onPresetChange(0 === qpPreset ? null : 0)}
-            style={{
-              padding: "10px 12px", borderRadius: 8, fontSize: 13, fontWeight: 800,
-              border: qpPreset === 0 ? "2px solid var(--color-lunas)" : "2px solid var(--color-border)",
-              background: qpPreset === 0 ? "rgba(21,128,61,0.1)" : "var(--color-bg)",
-              color: qpPreset === 0 ? "var(--color-lunas)" : "var(--color-txt3)",
-              cursor: "pointer", fontFamily: "JetBrains Mono, monospace",
-            }}
           >
             0
           </button>
           {QUICKPAY_PRESETS.map((v) => (
             <button
               key={v}
+              type="button"
+              className={qpPreset === v ? "on" : undefined}
+              aria-pressed={qpPreset === v}
               onClick={() => onPresetChange(v === qpPreset ? null : v)}
-              style={{
-                padding: "10px 12px", borderRadius: 8, fontSize: 13, fontWeight: 800,
-                border: qpPreset === v ? "2px solid var(--color-primary)" : "2px solid var(--color-border)",
-                background: qpPreset === v ? "rgba(3,105,161,0.1)" : "var(--color-bg)",
-                color: qpPreset === v ? "var(--color-primary)" : "var(--color-txt)",
-                cursor: "pointer", fontFamily: "JetBrains Mono, monospace",
-              }}
             >
               {v}
             </button>
@@ -65,30 +53,28 @@ export default function QuickPayForm({
         </div>
       </div>
 
-      <div>
-        <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "block", marginBottom: 6 }}>
-          ATAU KETIK MANUAL (×1.000)
-        </label>
+      <label className="fld">
+        <span>Atau ketik manual (×1.000)</span>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input
             ref={qpManualRef}
-            className="input-field mono"
+            className="input-field input-num mono"
             inputMode="numeric"
             placeholder="25 = Rp 25.000 | 0 = pelanggan baru"
             value={qpManual}
             onChange={(e) => onManualChange(e.target.value.replace(/\D/g, ""))}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
           />
-          <span style={{ fontSize: 13, color: "var(--color-txt3)", whiteSpace: "nowrap" }}>× 1.000</span>
+          <span className="label-sm" style={{ margin: 0, whiteSpace: "nowrap" }}>× 1.000</span>
         </div>
-      </div>
+      </label>
 
       {qpValid && (
-        <div style={{ background: "rgba(3,105,161,0.08)", borderRadius: 10, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontSize: 13, color: "var(--color-txt2)", fontWeight: 600 }}>Total Pembayaran</span>
-          <span style={{ fontSize: 22, fontWeight: 900, color: qpIsZero ? "var(--color-lunas)" : "var(--color-primary)", fontFamily: "JetBrains Mono, monospace" }}>
+        <div className="kv tot" style={{ margin: 0 }}>
+          <span>Total Pembayaran</span>
+          <b className="mono" style={qpIsZero ? { color: "var(--color-lunas)" } : undefined}>
             {qpIsZero ? "Rp 0 (Baru)" : formatRp(qpNominal)}
-          </span>
+          </b>
         </div>
       )}
     </div>

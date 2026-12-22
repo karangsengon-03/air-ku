@@ -1,38 +1,30 @@
 "use client";
-import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { createContext, useContext } from "react";
+import { ChevronLeft } from "lucide-react";
+
+// Tombol kembali sub-halaman disediakan SettingsView lewat state lokal (tanpa rute baru,
+// tanpa mengubah riwayat browser). Tiap *Section tetap dipakai dengan props yang sama.
+export const SettingsBackContext = createContext<(() => void) | null>(null);
 
 interface SettingsSectionProps {
-  icon: React.ReactNode;
   title: string;
   children: React.ReactNode;
-  defaultOpen?: boolean;
 }
 
-export default function SettingsSection({ icon, title, children, defaultOpen = false }: SettingsSectionProps) {
-  const [open, setOpen] = useState(defaultOpen);
+// Pembungkus sub-halaman Pengaturan: bilah atas (kembali + judul) lalu isi bagian.
+export default function SettingsSection({ title, children }: SettingsSectionProps) {
+  const onBack = useContext(SettingsBackContext);
   return (
-    <div className="card" style={{ marginBottom: 12, overflow: "hidden" }}>
-      <button
-        onClick={() => setOpen(!open)}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "16px", background: "none", border: "none", cursor: "pointer",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ color: "var(--color-primary)" }}>{icon}</span>
-          <span style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)" }}>{title}</span>
-        </div>
-        <span style={{ color: "var(--color-txt3)" }}>
-          {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-        </span>
-      </button>
-      {open && (
-        <div style={{ padding: "0 16px 16px", borderTop: "1px solid var(--color-border)" }}>
-          {children}
-        </div>
-      )}
-    </div>
+    <section aria-label={title} className="col-12">
+      <div className="set-top">
+        {onBack && (
+          <button type="button" className="form-page-back" onClick={onBack} aria-label="Kembali ke menu Pengaturan">
+            <ChevronLeft size={22} aria-hidden="true" />
+          </button>
+        )}
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </section>
   );
 }

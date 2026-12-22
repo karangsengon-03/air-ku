@@ -1,5 +1,5 @@
 "use client";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Droplets } from "lucide-react";
 import { formatRp, formatM3 } from "@/lib/helpers";
 import { AppSettings } from "@/types";
 
@@ -17,93 +17,104 @@ interface MeterFormProps {
   meterAwal: number | "";
   meterAkhir: number | "";
   meterAwalAuto: boolean;
+  /** Meter akhir bulan lalu (null = belum ada riwayat). Hanya untuk petunjuk; tidak mengubah perhitungan. */
+  lastMeter: number | null;
   kalkulasi: KalkulasiResult | null;
   settings: AppSettings;
   meterAkhirRef: React.RefObject<HTMLInputElement | null>;
   onMeterAwalChange: (v: number | "") => void;
   onMeterAkhirChange: (v: number | "") => void;
+  onUseLastMeter: () => void;
 }
 
 export default function MeterForm({
-  bulanLabel, meterAwal, meterAkhir, meterAwalAuto, kalkulasi, settings,
-  meterAkhirRef, onMeterAwalChange, onMeterAkhirChange,
+  bulanLabel, meterAwal, meterAkhir, meterAwalAuto, lastMeter, kalkulasi, settings,
+  meterAkhirRef, onMeterAwalChange, onMeterAkhirChange, onUseLastMeter,
 }: MeterFormProps) {
-  return (
-    <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-      <p style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)" }}>Meter Air — {bulanLabel}</p>
+  // Kondisi sama persis dengan versi sebelumnya
+  const akhirKurang = typeof meterAkhir === "number" && typeof meterAwal === "number" && meterAkhir < meterAwal;
 
-      {/* Meter Awal */}
-      <div>
-        <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-          METER AWAL (m³)
-          {meterAwalAuto && (
-            <span style={{ fontSize: 13, background: "rgba(21,128,61,0.12)", color: "var(--color-lunas)", padding: "2px 6px", borderRadius: 10 }}>
-              Otomatis
+  return (
+    <>
+      <div className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
+        <div className="ttl">Meter Air — {bulanLabel}</div>
+
+        {/* Meter Awal — tetap bisa diisi/diubah; tag "Otomatis" bila terisi dari bulan lalu */}
+        <div className="fld">
+          <label className="fld-label" htmlFor="meter-awal">
+            Meter awal (m³)
+            {meterAwalAuto && <span className="tag-ok">Otomatis</span>}
+          </label>
+          <input
+            id="meter-awal"
+            className="input-field input-num mono"
+            type="number"
+            inputMode="numeric"
+            placeholder="0"
+            value={meterAwal}
+            onChange={(e) => onMeterAwalChange(e.target.value === "" ? "" : Number(e.target.value))}
+          />
+          {lastMeter !== null && (
+            meterAwal === lastMeter ? (
+              <span className="hint-ok">
+                <CheckCircle2 size={14} aria-hidden="true" /> Sama dengan meter akhir bulan lalu ({lastMeter})
+              </span>
+            ) : (
+              <span className="hint-warn">
+                <span>Berbeda dari meter akhir bulan lalu ({lastMeter})</span>
+                <button type="button" className="pill-btn" onClick={onUseLastMeter}>Pakai {lastMeter}</button>
+              </span>
+            )
+          )}
+        </div>
+
+        {/* Meter Sekarang */}
+        <div className="fld">
+          <label className="fld-label" htmlFor="meter-akhir">Meter sekarang (m³)</label>
+          <input
+            id="meter-akhir"
+            ref={meterAkhirRef}
+            className={`input-field input-num mono${akhirKurang ? " bad" : ""}`}
+            type="number"
+            inputMode="numeric"
+            placeholder="Angka di meteran"
+            value={meterAkhir}
+            onChange={(e) => onMeterAkhirChange(e.target.value === "" ? "" : Number(e.target.value))}
+          />
+          {akhirKurang && (
+            <span className="field-err">
+              <AlertCircle size={14} /> Tidak boleh kurang dari meter awal
             </span>
           )}
-        </label>
-        <input
-          className="input-field mono"
-          type="number"
-          inputMode="numeric"
-          placeholder="0"
-          value={meterAwal}
-          onChange={(e) => onMeterAwalChange(e.target.value === "" ? "" : Number(e.target.value))}
-        />
-      </div>
-
-      {/* Meter Sekarang */}
-      <div>
-        <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "block", marginBottom: 6 }}>
-          METER SEKARANG (m³)
-        </label>
-        <input
-          ref={meterAkhirRef}
-          className="input-field mono"
-          type="number"
-          inputMode="numeric"
-          placeholder="Angka di meteran"
-          value={meterAkhir}
-          onChange={(e) => onMeterAkhirChange(e.target.value === "" ? "" : Number(e.target.value))}
-        />
-        {typeof meterAkhir === "number" && typeof meterAwal === "number" && meterAkhir < meterAwal && (
-          <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>
-            <AlertCircle size={11} /> Tidak boleh kurang dari meter awal
-          </p>
-        )}
+        </div>
       </div>
 
       {/* Preview Tagihan */}
-      {kalkulasi && (
-        <div style={{ background: "var(--color-bg)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-          <p style={{ fontWeight: 700, fontSize: 13, color: "var(--color-txt)", marginBottom: 2 }}>Preview Tagihan</p>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-            <span style={{ color: "var(--color-txt3)" }}>Pemakaian</span>
-            <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{formatM3(kalkulasi.pemakaian)}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-            <span style={{ color: "var(--color-txt3)" }}>Abonemen</span>
-            <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{formatRp(settings.abonemen)}</span>
-          </div>
+      {kalkulasi ? (
+        <div className="card" style={{ padding: "16px 18px" }}>
+          <b className="pv-title">Preview Tagihan</b>
+          <div className="kv"><span>Pemakaian</span><b className="mono">{formatM3(kalkulasi.pemakaian)}</b></div>
+          <div className="kv"><span>Abonemen</span><b className="mono">{formatRp(settings.abonemen)}</b></div>
           {kalkulasi.blokDetail.map((blok, idx) => blok.subtotal > 0 && (
-            <div key={idx} style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-              <span style={{ color: "var(--color-txt3)" }}>
+            <div key={idx} className="kv">
+              <span>
                 Blok {idx + 1}
                 {blok.batasAtas !== null
                   ? ` (≤${blok.batasAtas}m³)`
                   : ` (>${(kalkulasi.blokDetail[idx - 1]?.batasAtas ?? 0)}m³)`}
               </span>
-              <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{formatRp(blok.subtotal)}</span>
+              <b className="mono">{formatRp(blok.subtotal)}</b>
             </div>
           ))}
-          <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: 8, display: "flex", justifyContent: "space-between" }}>
-            <span style={{ fontWeight: 700, color: "var(--color-txt)" }}>Total</span>
-            <span style={{ fontWeight: 900, fontSize: 16, color: "var(--color-primary)", fontFamily: "monospace" }}>
-              {formatRp(kalkulasi.total)}
-            </span>
-          </div>
+          <div className="kv tot"><span>Total</span><b className="mono">{formatRp(kalkulasi.total)}</b></div>
+        </div>
+      ) : (
+        <div className="card pv-empty">
+          <Droplets size={24} aria-hidden="true" />
+          <b>Preview Tagihan</b>
+          <small>Isi meter awal dan meter sekarang untuk melihat rincian.</small>
         </div>
       )}
-    </div>
+    </>
   );
 }

@@ -64,3 +64,8 @@ export const QUICKPAY_PRESETS = [25, 27, 28, 30, 35, 40, 50];
 // v1.5.0) demi menjaga PDF tidak jadi ratusan halaman dan file Excel tetap
 // ringan dibuka, seiring data bertambah dari tahun ke tahun.
 export const EXPORT_KESELURUHAN_TAHUN_TERAKHIR = 3;
+
+// Periode tagihan dimulai pada tanggal ini setiap bulan (v1.8.0). Tanggal 1 sampai
+// sebelum tanggal ini = fase belum-periode (pil "Belum Periode"). Batas MENUNGGAK TIDAK memakai konstanta
+// ini: tetap dihitung dinamis oleh getBatasMenunggakTanggal() di helpers.ts.
+export const TANGGAL_MULAI_PERIODE_TAGIHAN = 20;

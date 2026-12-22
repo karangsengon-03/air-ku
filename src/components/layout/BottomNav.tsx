@@ -2,22 +2,27 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Home, ClipboardList, Droplets, Users, Settings,
+  Home, Droplets, Users, Plus,
   FolderOpen, TrendingUp, AlertTriangle, Wrench, ScrollText,
   Grid3x3,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { useState, useEffect } from "react";
 
-const adminNav = [
+type NavItem = { href: string; icon: typeof Home; label: string; isMore?: boolean };
+
+// Item di sisi kiri FAB dan sisi kanan FAB, untuk admin/penagih (punya akses Entry)
+const adminLeftNav: NavItem[] = [
   { href: "/dashboard", icon: Home, label: "Beranda" },
-  { href: "/entry", icon: ClipboardList, label: "Entry" },
   { href: "/tagihan", icon: Droplets, label: "Tagihan" },
+];
+const adminRightNav: NavItem[] = [
   { href: "/members", icon: Users, label: "Pelanggan" },
-  { href: "/settings", icon: Settings, label: "Pengaturan" },
+  { href: "/settings", icon: Grid3x3, label: "Lainnya", isMore: true },
 ];
 
 const adminMoreNav = [
+  { href: "/settings", icon: Grid3x3, label: "Pengaturan" },
   { href: "/rekap", icon: FolderOpen, label: "Rekap" },
   { href: "/grafik", icon: TrendingUp, label: "Grafik" },
   { href: "/tunggakan", icon: AlertTriangle, label: "Tunggakan" },
@@ -25,15 +30,17 @@ const adminMoreNav = [
   { href: "/log", icon: ScrollText, label: "Log Aktivitas" },
 ];
 
-const penagihNav = [
+const penagihLeftNav: NavItem[] = [
   { href: "/dashboard", icon: Home, label: "Beranda" },
-  { href: "/entry", icon: ClipboardList, label: "Entry" },
   { href: "/tagihan", icon: Droplets, label: "Tagihan" },
+];
+const penagihRightNav: NavItem[] = [
   { href: "/tunggakan", icon: AlertTriangle, label: "Tunggakan" },
   { href: "/grafik", icon: TrendingUp, label: "Grafik" },
 ];
 
-const viewerNav = [
+// Viewer tidak punya akses Entry — nav rata 5 item tanpa FAB, seperti semula
+const viewerNav: NavItem[] = [
   { href: "/dashboard", icon: Home, label: "Beranda" },
   { href: "/tagihan", icon: Droplets, label: "Tagihan" },
   { href: "/members", icon: Users, label: "Pelanggan" },
@@ -41,42 +48,72 @@ const viewerNav = [
   { href: "/grafik", icon: TrendingUp, label: "Grafik" },
 ];
 
+function NavLink({ href, icon: Icon, label, active }: { href: string; icon: typeof Home; label: string; active: boolean }) {
+  return (
+    <Link href={href} style={{
+      flex: 1, display: "flex", flexDirection: "column",
+      alignItems: "center", justifyContent: "center",
+      gap: 3, color: active ? "var(--color-primary)" : "var(--color-txt3)",
+      textDecoration: "none", paddingBottom: 2, minWidth: 0,
+    }}>
+      <Icon size={21} strokeWidth={active ? 2.4 : 1.8} />
+      <span style={{ fontSize: 10, fontWeight: active ? 700 : 600, lineHeight: 1 }}>{label}</span>
+    </Link>
+  );
+}
+
 export default function BottomNav() {
   const { userRole } = useAppStore();
   const pathname = usePathname();
   const [showMore, setShowMore] = useState(false);
   const isAdmin = userRole?.role === "admin";
+  const isPenagih = userRole?.role === "penagih";
   const isViewer = userRole?.role === "viewer";
-  const navItems = isAdmin ? adminNav : isViewer ? viewerNav : penagihNav;
-  const activeInMore = isAdmin && adminMoreNav.some((m) => pathname === m.href);
+  const hasEntryAccess = isAdmin || isPenagih;
+
+  const leftNav = isAdmin ? adminLeftNav : penagihLeftNav;
+  const rightNav = isAdmin ? adminRightNav : penagihRightNav;
+  const activeInMore = isAdmin && adminMoreNav.some((m) => pathname === m.href && m.href !== "/settings")
+    || (isAdmin && pathname === "/settings" && false); // /settings sendiri dihitung via rightNav "Lainnya"
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setShowMore(false);
   }, [pathname]);
 
+  if (isViewer) {
+    return (
+      <nav style={{
+        position: "fixed", bottom: 0, left: 0, right: 0,
+        height: "var(--nav-height)", background: "var(--color-card)",
+        borderTop: "1px solid var(--color-border)", display: "flex",
+        zIndex: 100, paddingBottom: "env(safe-area-inset-bottom, 0px)",
+      }}>
+        {viewerNav.map((item) => (
+          <NavLink key={item.href} {...item} active={pathname === item.href} />
+        ))}
+      </nav>
+    );
+  }
+
   return (
     <>
       {showMore && isAdmin && (
         <>
-          <div
-            style={{ position: "fixed", inset: 0, zIndex: 99 }}
-            onClick={() => setShowMore(false)}
-          />
+          <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setShowMore(false)} />
           <div style={{
             position: "fixed",
-            bottom: "calc(var(--nav-height) + 10px)",
-            left: 12, right: 12,
+            bottom: "calc(var(--nav-height) + 14px)",
+            left: 14, right: 14,
             background: "var(--color-card)",
             border: "1px solid var(--color-border)",
-            borderRadius: 16,
+            borderRadius: 24,
             zIndex: 100,
-            padding: "14px 12px",
-            boxShadow: "0 -4px 32px rgba(0,0,0,0.18)",
+            padding: "16px 14px",
+            boxShadow: "0 -4px 40px rgba(8,26,58,0.22)",
           }}>
-            {/* #2 Fix: 11px → 13px */}
             <div style={{
-              fontSize: 13, fontWeight: 700, color: "var(--color-txt3)",
+              fontSize: 13, fontWeight: 700, color: "var(--color-txt2)",
               textTransform: "uppercase", letterSpacing: "0.07em",
               marginBottom: 12, paddingLeft: 4,
             }}>
@@ -92,12 +129,10 @@ export default function BottomNav() {
                     onClick={() => setShowMore(false)}
                     style={{
                       display: "flex", flexDirection: "column", alignItems: "center",
-                      /* #3 Fix: min-height 48px */
-                      padding: "14px 8px 12px", borderRadius: 10, textDecoration: "none",
-                      background: active ? "rgba(3,105,161,0.1)" : "var(--color-bg)",
+                      padding: "14px 8px 12px", borderRadius: 16, textDecoration: "none",
+                      background: active ? "rgba(11,79,163,0.1)" : "var(--color-bg)",
                       border: active ? "1.5px solid var(--color-primary)" : "1px solid var(--color-border)",
                       color: active ? "var(--color-primary)" : "var(--color-txt2)",
-                      /* #2 Fix: 12px → 13px */
                       fontSize: 13, fontWeight: 600, textAlign: "center",
                       gap: 6, minHeight: 48,
                     }}
@@ -119,38 +154,48 @@ export default function BottomNav() {
         background: "var(--color-card)",
         borderTop: "1px solid var(--color-border)",
         display: "flex",
+        alignItems: "center",
         zIndex: 100,
         paddingBottom: "env(safe-area-inset-bottom, 0px)",
       }}>
-        {navItems.map(({ href, icon: Icon, label }) => {
-          const active = pathname === href;
-          return (
-            <Link key={href} href={href} style={{
-              flex: 1, display: "flex", flexDirection: "column",
+        {leftNav.map((item) => (
+          <NavLink key={item.href} {...item} active={pathname === item.href} />
+        ))}
+
+        {hasEntryAccess && (
+          <div style={{ flex: 1, display: "flex", justifyContent: "center" }}>
+            <Link href="/entry" aria-label="Entry / catat iuran" style={{
+              width: 58, height: 58, borderRadius: "50%",
+              background: "var(--gradient-fab)", display: "flex",
               alignItems: "center", justifyContent: "center",
-              gap: 3, color: active ? "var(--color-primary)" : "var(--color-txt3)",
-              textDecoration: "none", paddingBottom: 2,
+              marginTop: -28, boxShadow: "var(--shadow-fab)",
+              border: "3px solid var(--color-card)", textDecoration: "none",
             }}>
-              <Icon size={22} strokeWidth={active ? 2.5 : 1.8} />
-              <span style={{ fontSize: 11, fontWeight: active ? 700 : 500, lineHeight: 1 }}>{label}</span>
+              <Plus size={26} color="white" strokeWidth={2.4} />
             </Link>
-          );
-        })}
-        {isAdmin && (
-          <button
-            onClick={() => setShowMore((prev) => !prev)}
-            aria-label="Menu Lainnya"
-            style={{
-              flex: 1, display: "flex", flexDirection: "column",
-              alignItems: "center", justifyContent: "center",
-              gap: 3, background: "none", border: "none", cursor: "pointer",
-              color: (showMore || activeInMore) ? "var(--color-primary)" : "var(--color-txt3)",
-              paddingBottom: 2,
-            }}
-          >
-            <Grid3x3 size={22} strokeWidth={(showMore || activeInMore) ? 2.5 : 1.8} />
-            <span style={{ fontSize: 11, fontWeight: (showMore || activeInMore) ? 700 : 500, lineHeight: 1 }}>Lainnya</span>
-          </button>
+          </div>
+        )}
+
+        {rightNav.map((item) =>
+          item.isMore ? (
+            <button
+              key={item.href}
+              onClick={() => setShowMore((prev) => !prev)}
+              aria-label="Menu Lainnya"
+              style={{
+                flex: 1, display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "center",
+                gap: 3, background: "none", border: "none", cursor: "pointer",
+                color: (showMore || activeInMore || pathname === "/settings") ? "var(--color-primary)" : "var(--color-txt3)",
+                paddingBottom: 2,
+              }}
+            >
+              <Grid3x3 size={21} strokeWidth={(showMore || pathname === "/settings") ? 2.4 : 1.8} />
+              <span style={{ fontSize: 10, fontWeight: (showMore || pathname === "/settings") ? 700 : 600, lineHeight: 1 }}>{item.label}</span>
+            </button>
+          ) : (
+            <NavLink key={item.href} {...item} active={pathname === item.href} />
+          )
         )}
       </nav>
     </>

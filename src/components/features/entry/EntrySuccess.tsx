@@ -1,61 +1,75 @@
 "use client";
-// #16b — Sub-komponen tampilan sukses setelah entry bayar
-import { CheckCircle2, User } from "lucide-react";
-import { formatRp } from "@/lib/helpers";
+// #16b — Sub-komponen tampilan sukses setelah entry
+import { Check, User, Home } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { formatRp, formatM3, type StatusTier } from "@/lib/helpers";
 
 interface EntrySuccessProps {
   nama: string;
   bulanLabel: string;
   total: number;
+  /** Status yang BENAR-BENAR tersimpan: lunas, ditagih (belum lewat batas), atau menunggak (belum bayar & lewat batas). */
+  tier: StatusTier;
+  isRata: boolean;
+  meterAwal: number;
+  meterAkhir: number;
+  pemakaian: number;
   onReset: () => void;
 }
 
-export default function EntrySuccess({ nama, bulanLabel, total, onReset }: EntrySuccessProps) {
+export default function EntrySuccess({
+  nama, bulanLabel, total, tier, isRata, meterAwal, meterAkhir, pemakaian, onReset,
+}: EntrySuccessProps) {
+  const router = useRouter();
+  const lunas = tier === "lunas";
+  const statusColor = tier === "lunas" ? "var(--color-lunas)" : tier === "ditagih" ? "var(--color-tunggakan)" : "var(--color-belum)";
+  const statusText = tier === "lunas" ? "LUNAS" : tier === "ditagih" ? "DITAGIH" : "MENUNGGAK";
+
   return (
     <div className="col-12">
-      <div className="card" style={{ padding: 24, textAlign: "center" }}>
-        <div
-          style={{
-            width: 60, height: 52, borderRadius: "50%",
-            background: "rgba(21,128,61,0.12)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            margin: "0 auto 14px",
-          }}
-        >
-          <CheckCircle2 size={30} style={{ color: "var(--color-lunas)" }} />
+      <div style={{ textAlign: "center" }}>
+        <div className="done-ok">
+          <Check size={46} color="#fff" strokeWidth={2.6} aria-hidden="true" />
         </div>
-        <p style={{ fontWeight: 800, fontSize: 18, color: "var(--color-txt)" }}>
-          Entry Bayar Berhasil!
-        </p>
-        <p style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-          {nama} · {bulanLabel}
-        </p>
-        <div
-          style={{
-            marginTop: 14, background: "var(--color-bg)",
-            borderRadius: 10, padding: "12px 16px",
-          }}
-        >
-          <p style={{ fontSize: 13, color: "var(--color-txt3)" }}>Total Pembayaran</p>
-          <p
-            style={{
-              fontSize: 24, fontWeight: 900, color: "var(--color-lunas)",
-              fontFamily: "monospace", marginTop: 2,
-            }}
-          >
+        <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-0.5px", color: "var(--color-txt)" }}>
+          {lunas ? "Entry Bayar Berhasil!" : "Tagihan Berhasil Dicatat!"}
+        </h2>
+        <p className="label-sm" style={{ marginTop: 4 }}>{nama} · {bulanLabel}</p>
+        {!lunas && (
+          <p className="label-sm" style={{ marginTop: 2 }}>
+            {tier === "menunggak" ? "Sudah lewat batas bayar — tandai lunas saat warga membayar." : "Tandai lunas saat warga membayar."}
+          </p>
+        )}
+      </div>
+
+      <div className="ticket">
+        <div className="ticket-top">
+          <span className="done-stamp" style={{ color: statusColor, borderColor: statusColor }}>{statusText}</span>
+          <span className="label-sm" style={{ display: "block", margin: 0 }}>{lunas ? "Total Pembayaran" : "Total Tagihan"}</span>
+          <div className="mono" style={{ marginTop: 6, fontWeight: 700, letterSpacing: "-1px", color: "var(--color-txt)", fontSize: total === 0 ? 22 : 34, lineHeight: 1.1 }}>
             {total === 0 ? "Rp 0 (Pelanggan Baru)" : formatRp(total)}
-          </p>
-          <p style={{ fontSize: 13, color: "var(--color-lunas)", marginTop: 6, fontWeight: 700 }}>
-            Status: LUNAS
-          </p>
+          </div>
+        </div>
+        <div className="ticket-bot">
+          <div className="kv"><span>Pelanggan</span><b>{nama}</b></div>
+          <div className="kv"><span>Bulan</span><b>{bulanLabel}</b></div>
+          {isRata ? (
+            <div className="kv"><span>Jenis</span><b>Iuran rata</b></div>
+          ) : (
+            <>
+              <div className="kv"><span>Meter</span><b className="mono">{meterAwal} → {meterAkhir}</b></div>
+              <div className="kv"><span>Pakai</span><b className="mono">{formatM3(pemakaian)}</b></div>
+            </>
+          )}
+          <div className="kv"><span>Status</span><b style={{ color: statusColor }}>{statusText}</b></div>
         </div>
       </div>
-      <button
-        className="btn-primary"
-        style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-        onClick={onReset}
-      >
+
+      <button className="btn-primary" onClick={onReset}>
         <User size={16} /> Entry Pelanggan Berikutnya
+      </button>
+      <button className="btn-secondary" onClick={() => router.push("/dashboard")}>
+        <Home size={16} /> Ke Beranda
       </button>
     </div>
   );

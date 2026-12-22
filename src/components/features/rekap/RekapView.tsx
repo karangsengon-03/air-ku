@@ -1,19 +1,20 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { ChevronLeft, ChevronRight, Droplets, Download, Share2, Filter, Printer, FileSpreadsheet, CalendarRange, X } from "lucide-react";
+import { Droplets, Download, Share2, Printer, FileSpreadsheet, CalendarRange, X } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { getTagihanRekap, getTotalOperasional, getTagihanRekapRange, getAvailableRekapYears } from "@/lib/db";
 import { formatRp, getBulanTahunAktif, buildRekapRows } from "@/lib/helpers";
 import { downloadPdfRekap, downloadPdfRekapRange, downloadExcelRekap, buildWaKolektif, ExportScope } from "@/lib/export";
 import { RekapRow } from "@/types";
-import { MONTHS, YEARS, EXPORT_KESELURUHAN_TAHUN_TERAKHIR } from "@/lib/constants";
+import { MONTHS, EXPORT_KESELURUHAN_TAHUN_TERAKHIR } from "@/lib/constants";
 import RekapTable from "./RekapTable";
 import { toast } from "@/lib/toast";
 import ModalPortal from "@/components/ui/ModalPortal";
+import EmptyState from "@/components/ui/EmptyState";
 
 export default function RekapView() {
-  const { settings, activeBulan, activeTahun, setActiveBulanTahun, userRole, firebaseUser, members, membersLoaded } = useAppStore();
+  const { settings, activeBulan, activeTahun, userRole, firebaseUser, members, membersLoaded } = useAppStore();
   const isAdmin = userRole?.role === "admin";
 
   const [rows, setRows] = useState<RekapRow[]>([]);
@@ -21,7 +22,6 @@ export default function RekapView() {
   const [loading, setLoading] = useState(true);
   const [filterDusun, setFilterDusun] = useState("__semua__");
   const [filterRT, setFilterRT] = useState("__semua__");
-  const [showBulanPicker, setShowBulanPicker] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
   // ── Export multi-cakupan (v1.5.0): Bulan Ini / Tahunan / Keseluruhan ──────
   const [showExportPicker, setShowExportPicker] = useState(false);
@@ -217,206 +217,131 @@ export default function RekapView() {
     }
   };
 
-  const prevBulan = () => activeBulan === 1 ? setActiveBulanTahun(12, activeTahun - 1) : setActiveBulanTahun(activeBulan - 1, activeTahun);
-  const nextBulan = () => activeBulan === 12 ? setActiveBulanTahun(1, activeTahun + 1) : setActiveBulanTahun(activeBulan + 1, activeTahun);
-
   return (
     <div className="col-12 animate-fade-in-up">
 
-      {/* Navigasi Bulan */}
-      <div className="flex items-center gap-2 mb-4">
-        <button onClick={prevBulan} aria-label="Bulan sebelumnya" className="btn-ghost" style={{ height: 48, width: 48, padding: 0 }}>
-          <ChevronLeft size={20} />
-        </button>
-        <button
-          onClick={() => setShowBulanPicker(!showBulanPicker)}
-          className="card flex-1 flex items-center justify-center gap-2 font-bold text-sm"
-          style={{ height: 48, color: "var(--color-primary)" }}
-        >
-          <Droplets size={16} /> {bulanLabel}
-        </button>
-        <button onClick={nextBulan} aria-label="Bulan berikutnya" className="btn-ghost" style={{ height: 48, width: 48, padding: 0 }}>
-          <ChevronRight size={20} />
-        </button>
-      </div>
-
-      {/* Bulan picker */}
-      {showBulanPicker && (
-        <div className="card" style={{ padding: "14px 16px" }}>
-          <div className="section-label mb-2">Pilih Bulan</div>
-          <div className="flex gap-2 mb-3 flex-wrap">
-            {YEARS.map((y) => (
-              <button key={y} onClick={() => setActiveBulanTahun(activeBulan, y)}
-                className={activeTahun === y ? "btn-primary" : "btn-secondary"}
-                style={{ height: 48, fontSize: 13, padding: "0 14px" }}>{y}</button>
-            ))}
-          </div>
-          <div className="grid grid-cols-4 gap-2">
-            {MONTHS.map((m, i) => (
-              <button key={i} onClick={() => { setActiveBulanTahun(i + 1, activeTahun); setShowBulanPicker(false); }}
-                className={activeBulan === i + 1 ? "btn-primary" : "btn-secondary"}
-                style={{ height: 48, fontSize: 13, padding: 0 }}>
-                {m.slice(0, 3)}
-              </button>
-            ))}
-          </div>
+      {/* Label periode (non-interaktif). v1.8.0 (poin 7): navigasi bulan HANYA lewat pemilih global di Header;
+          pemilih rentang Export di bawah adalah fitur lain dan tetap ada. */}
+      <div className="per-bar">
+        <div className="per-label">
+          <Droplets size={16} aria-hidden="true" /> {bulanLabel}
         </div>
-      )}
+      </div>
 
       {/* Filter Dusun / RT */}
       {dusunList.length > 0 && (
-        <div className="card" style={{ padding: "14px 16px" }}>
-          <div className="flex items-center gap-2 mb-2">
-            <Filter size={14} style={{ color: "var(--color-txt3)" }} />
-            <span className="section-label" style={{ marginBottom: 0 }}>Filter</span>
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            <select className="input-field" style={{ height: 48, flex: 1, minWidth: 120, fontSize: 13 }}
-              value={filterDusun} onChange={(e) => { setFilterDusun(e.target.value); setFilterRT("__semua__"); }}>
-              <option value="__semua__">Semua Dusun</option>
-              {dusunList.map((d) => <option key={d} value={d}>{d}</option>)}
+        <div style={{ display: "flex", gap: 10 }}>
+          <select className="input-field" aria-label="Filter dusun" style={{ flex: 1, minWidth: 0 }}
+            value={filterDusun} onChange={(e) => { setFilterDusun(e.target.value); setFilterRT("__semua__"); }}>
+            <option value="__semua__">Semua Dusun</option>
+            {dusunList.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          {filterDusun !== "__semua__" && rtList.length > 0 && (
+            <select className="input-field" aria-label="Filter RT" style={{ flex: 1, minWidth: 0 }}
+              value={filterRT} onChange={(e) => setFilterRT(e.target.value)}>
+              <option value="__semua__">Semua RT</option>
+              {rtList.map((r) => <option key={r} value={r}>RT {r}</option>)}
             </select>
-            {filterDusun !== "__semua__" && rtList.length > 0 && (
-              <select className="input-field" style={{ height: 48, flex: 1, minWidth: 100, fontSize: 13 }}
-                value={filterRT} onChange={(e) => setFilterRT(e.target.value)}>
-                <option value="__semua__">Semua RT</option>
-                {rtList.map((r) => <option key={r} value={r}>RT {r}</option>)}
-              </select>
-            )}
-          </div>
+          )}
         </div>
       )}
 
       {/* Aksi (admin only) */}
       {isAdmin && !loading && rows.length > 0 && (
-        <div className="flex gap-2 mb-4">
-          <button onClick={handleExportPdf} disabled={pdfLoading} className="btn-primary flex-1" style={{ height: 48, fontSize: 13 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <button type="button" onClick={handleExportPdf} disabled={pdfLoading} className="btn-primary btn-sm">
             {pdfLoading
               ? <><div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "rgba(255,255,255,0.8)" }} /> Membuat PDF…</>
-              : <><Download size={15} /> Export PDF</>}
+              : <><Download size={15} aria-hidden="true" /> Export PDF</>}
           </button>
-          <button onClick={handleOpenExportPicker} className="btn-secondary flex-1" style={{ height: 48, fontSize: 13 }}>
-            <CalendarRange size={15} /> Export Lainnya
+          <button type="button" onClick={handleOpenExportPicker} className="btn-secondary btn-sm">
+            <CalendarRange size={15} aria-hidden="true" /> Export Lainnya
           </button>
-          <button onClick={handleShareWa} className="btn-secondary flex-1" style={{ height: 48, fontSize: 13 }}>
-            <Share2 size={15} /> Kirim ke WA
+          <button type="button" onClick={handleShareWa} className="btn-secondary btn-sm">
+            <Share2 size={15} aria-hidden="true" /> Kirim ke WA
           </button>
           {/* #4 Fix: tombol Cetak untuk @media print */}
-          <button
-            onClick={() => window.print()}
-            className="btn-secondary"
-            aria-label="Cetak rekap"
-            style={{ height: 48, width: 48, padding: 0, flexShrink: 0 }}
-          >
-            <Printer size={18} />
+          <button type="button" onClick={() => window.print()} className="btn-secondary btn-sm" aria-label="Cetak rekap">
+            <Printer size={16} aria-hidden="true" /> Cetak
           </button>
         </div>
       )}
 
-      {/* Export Picker — cakupan Bulan Ini / Tahunan / Keseluruhan, + format PDF/Excel */}
-      {/* FIX v1.6.1: sebelumnya dirender inline (bukan lewat ModalPortal),
-          sehingga terjebak di dalam containing block #app-shell (overflow:
-          hidden) — modal secara teknis "berfungsi" tapi posisinya tidak
-          benar-benar fixed relatif viewport, sehingga di halaman Rekap yang
-          panjang (banyak baris tabel), modal muncul jauh di bawah, perlu
-          discroll untuk ditemukan. Konsisten dengan pola ModalPortal yang
-          sudah dipakai MemberForm/Confirm/OperasionalForm/dll — lihat
-          komentar di ModalPortal.tsx untuk penjelasan containing block ini. */}
+      {/* Export Picker — cakupan Bulan Ini / Tahunan / Keseluruhan, + format PDF/Excel.
+          Lewat ModalPortal (FIX v1.6.1: lepas dari containing block #app-shell). Kini berupa bottom-sheet. */}
       {showExportPicker && (
         <ModalPortal>
-        <div
-          onClick={() => !exportRangeLoading && setShowExportPicker(false)}
-          style={{
-            position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 200,
-            display: "flex", alignItems: "flex-start", justifyContent: "center",
-            overflowY: "auto", padding: "40px 16px 40px",
-          }}
-        >
-          <div className="card animate-fade-in-up" style={{ padding: "20px", maxWidth: 420, width: "100%", borderRadius: 20 }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <div className="font-bold text-sm">Export Laporan Rekap</div>
-              <button onClick={() => setShowExportPicker(false)} className="btn-ghost" style={{ height: 32, width: 32, padding: 0 }} aria-label="Tutup">
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="section-label mb-2">Cakupan</div>
-            <div className="flex flex-col gap-2 mb-4">
-              <button
-                onClick={() => setExportScopeKind("bulan")}
-                className={exportScopeKind === "bulan" ? "btn-primary" : "btn-secondary"}
-                style={{ height: 44, fontSize: 13, justifyContent: "flex-start", padding: "0 14px" }}
-              >
-                Bulan Ini ({bulanLabel})
-              </button>
-              <button
-                onClick={() => setExportScopeKind("tahunan")}
-                className={exportScopeKind === "tahunan" ? "btn-primary" : "btn-secondary"}
-                style={{ height: 44, fontSize: 13, justifyContent: "flex-start", padding: "0 14px" }}
-              >
-                Tahunan
-              </button>
-              <button
-                onClick={() => setExportScopeKind("keseluruhan")}
-                className={exportScopeKind === "keseluruhan" ? "btn-primary" : "btn-secondary"}
-                style={{ height: 44, fontSize: 13, justifyContent: "flex-start", padding: "0 14px" }}
-              >
-                Keseluruhan ({getBulanTahunAktif().tahun - EXPORT_KESELURUHAN_TAHUN_TERAKHIR + 1}–{getBulanTahunAktif().tahun})
-              </button>
-            </div>
-
-            {exportScopeKind === "tahunan" && (
-              <div className="mb-4">
-                <div className="section-label mb-2">Pilih Tahun</div>
-                {availableYearsLoading ? (
-                  <div className="text-sm" style={{ color: "var(--color-txt3)" }}>Memuat daftar tahun…</div>
-                ) : availableYears.length === 0 ? (
-                  <div className="text-sm" style={{ color: "var(--color-txt3)" }}>Belum ada data tagihan tersimpan.</div>
-                ) : (
-                  <div className="flex gap-2 flex-wrap">
-                    {availableYears.map((y) => (
-                      <button key={y} onClick={() => setExportTahunPilihan(y)}
-                        className={exportTahunPilihan === y ? "btn-primary" : "btn-secondary"}
-                        style={{ height: 40, fontSize: 13, padding: "0 14px" }}>{y}</button>
-                    ))}
-                  </div>
-                )}
+          <div className="bottom-sheet" onClick={() => !exportRangeLoading && setShowExportPicker(false)}>
+            <div className="bottom-sheet-content" role="dialog" aria-modal="true" aria-labelledby="export-rekap-title" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-grab" aria-hidden="true" />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "0 2px 12px" }}>
+                <h3 id="export-rekap-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>Export Laporan Rekap</h3>
+                <button type="button" onClick={() => setShowExportPicker(false)} className="btn-ghost" style={{ height: 36, width: 36, padding: 0 }} aria-label="Tutup">
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
-            )}
-
-            {exportScopeKind === "bulan" ? (
-              <div className="text-sm" style={{ color: "var(--color-txt3)", marginBottom: 4 }}>
-                Gunakan tombol <strong>Export PDF</strong> di atas untuk laporan bulan aktif. Excel untuk satu bulan belum tersedia — pilih Tahunan atau Keseluruhan.
+              <div className="section-label">Cakupan</div>
+              <div className="col-10" style={{ marginBottom: 16 }}>
+                <button type="button" aria-label={`Bulan Ini (${bulanLabel})`} aria-pressed={exportScopeKind === "bulan"}
+                  onClick={() => setExportScopeKind("bulan")} className={`opt${exportScopeKind === "bulan" ? " on" : ""}`}>
+                  <span className="rd" aria-hidden="true" />
+                  <span><b>Bulan Ini ({bulanLabel})</b><small>Hanya bulan yang sedang dilihat</small></span>
+                </button>
+                <button type="button" aria-label="Tahunan" aria-pressed={exportScopeKind === "tahunan"}
+                  onClick={() => setExportScopeKind("tahunan")} className={`opt${exportScopeKind === "tahunan" ? " on" : ""}`}>
+                  <span className="rd" aria-hidden="true" />
+                  <span><b>Tahunan</b><small>Semua bulan pada tahun yang dipilih</small></span>
+                </button>
+                <button type="button" aria-label={`Keseluruhan (${getBulanTahunAktif().tahun - EXPORT_KESELURUHAN_TAHUN_TERAKHIR + 1}–${getBulanTahunAktif().tahun})`} aria-pressed={exportScopeKind === "keseluruhan"}
+                  onClick={() => setExportScopeKind("keseluruhan")} className={`opt${exportScopeKind === "keseluruhan" ? " on" : ""}`}>
+                  <span className="rd" aria-hidden="true" />
+                  <span><b>Keseluruhan ({getBulanTahunAktif().tahun - EXPORT_KESELURUHAN_TAHUN_TERAKHIR + 1}–{getBulanTahunAktif().tahun})</b><small>Seluruh riwayat dalam rentang tahun ini</small></span>
+                </button>
               </div>
-            ) : (
-              <>
-                <div className="section-label mb-2">Format</div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleExportRange("pdf")}
-                    disabled={exportRangeLoading || (exportScopeKind === "tahunan" && exportTahunPilihan === null)}
-                    className="btn-primary flex-1"
-                    style={{ height: 48, fontSize: 13 }}
-                  >
-                    {exportRangeLoading
-                      ? <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "rgba(255,255,255,0.8)" }} />
-                      : <><Download size={15} /> PDF</>}
-                  </button>
-                  <button
-                    onClick={() => handleExportRange("excel")}
-                    disabled={exportRangeLoading || (exportScopeKind === "tahunan" && exportTahunPilihan === null)}
-                    className="btn-secondary flex-1"
-                    style={{ height: 48, fontSize: 13 }}
-                  >
-                    {exportRangeLoading
-                      ? <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" />
-                      : <><FileSpreadsheet size={15} /> Excel</>}
-                  </button>
+              {exportScopeKind === "tahunan" && (
+                <div style={{ marginBottom: 16 }}>
+                  <div className="section-label">Pilih Tahun</div>
+                  {availableYearsLoading ? (
+                    <div className="label-sm">Memuat daftar tahun…</div>
+                  ) : availableYears.length === 0 ? (
+                    <div className="label-sm">Belum ada data tagihan tersimpan.</div>
+                  ) : (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {availableYears.map((y) => (
+                        <button key={y} type="button" onClick={() => setExportTahunPilihan(y)}
+                          className={`chip${exportTahunPilihan === y ? " on" : ""}`} aria-pressed={exportTahunPilihan === y}>{y}</button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </>
-            )}
+              )}
+              {exportScopeKind === "bulan" ? (
+                <div className="label-sm" style={{ lineHeight: 1.5 }}>
+                  Gunakan tombol <strong>Export PDF</strong> di atas untuk laporan bulan aktif. Excel untuk satu bulan belum tersedia — pilih Tahunan atau Keseluruhan.
+                </div>
+              ) : (
+                <>
+                  <div className="section-label">Format</div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <button type="button" onClick={() => handleExportRange("pdf")}
+                      disabled={exportRangeLoading || (exportScopeKind === "tahunan" && exportTahunPilihan === null)}
+                      className="btn-primary" style={{ flex: 1 }}>
+                      {exportRangeLoading
+                        ? <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "rgba(255,255,255,0.8)" }} />
+                        : <><Download size={16} aria-hidden="true" /> PDF</>}
+                    </button>
+                    <button type="button" onClick={() => handleExportRange("excel")}
+                      disabled={exportRangeLoading || (exportScopeKind === "tahunan" && exportTahunPilihan === null)}
+                      className="btn-secondary" style={{ flex: 1 }}>
+                      {exportRangeLoading
+                        ? <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" />
+                        : <><FileSpreadsheet size={16} aria-hidden="true" /> Excel</>}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
         </ModalPortal>
       )}
 
@@ -430,49 +355,43 @@ export default function RekapView() {
 
       {/* Empty */}
       {!loading && filtered.length === 0 && (
-        <div className="flex flex-col items-center gap-3 py-12">
-          <Droplets size={36} style={{ color: "var(--color-txt3)" }} />
-          <p className="text-center" style={{ color: "var(--color-txt3)", fontSize: 13 }}>
-            {rows.length === 0 ? `Belum ada tagihan untuk ${bulanLabel}.` : "Tidak ada data sesuai filter."}
-          </p>
-        </div>
+        <EmptyState
+          icon={<Droplets size={34} />}
+          title={rows.length === 0 ? `Belum ada tagihan untuk ${bulanLabel}.` : "Tidak ada data sesuai filter."}
+        />
       )}
 
-      {/* Tabel + Summary */}
+      {/* Summary + daftar */}
       {!loading && filtered.length > 0 && (
         <>
-          {/* Summary cards */}
-          <div className="grid grid-cols-2 gap-3 mb-4">
-            {[
-              { label: "Terkumpul", val: formatRp(totalTerkumpul), color: "var(--color-primary)" },
-              { label: "Total Tagihan", val: formatRp(totalTagihan), color: "var(--color-txt2)" },
-              { label: "Lunas / Total", val: `${jumlahLunas} / ${filtered.length}`, color: "var(--color-lunas)" },
-              { label: "Menunggak", val: `${jumlahMenunggak} pelanggan`, color: jumlahMenunggak > 0 ? "var(--color-belum)" : "var(--color-txt3)" },
-              { label: "Ditagih", val: `${jumlahDitagih} pelanggan`, color: jumlahDitagih > 0 ? "var(--color-tunggakan)" : "var(--color-txt3)" },
-            ].map((s) => (
-              <div key={s.label} className="card" style={{ borderLeft: `3px solid ${s.color}`, padding: "14px 16px" }}>
-                <div className="section-label mb-1">{s.label}</div>
-                <div className="mono font-bold text-sm" style={{ color: s.color }}>{s.val}</div>
-              </div>
-            ))}
-          </div>
-
-          {totalOps > 0 && (
-            <div className="card mb-4 flex justify-between items-center"
-              style={{ borderLeft: "3px solid var(--color-tunggakan)", padding: "14px 16px" }}>
+          <div className="card card-pad">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
               <div>
-                <div className="section-label mb-0.5">Operasional</div>
-                <div className="mono text-sm" style={{ color: "var(--color-tunggakan)" }}>{formatRp(totalOps)}</div>
+                <div className="label-sm">Terkumpul</div>
+                <div className="mono" style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-0.8px", color: "var(--color-primary-text)", marginTop: 2 }}>{formatRp(totalTerkumpul)}</div>
               </div>
-              <div className="text-right">
-                <div className="section-label mb-0.5">Pendapatan Bersih</div>
-                <div className="mono font-bold text-sm" style={{ color: pendapatanBersih >= 0 ? "var(--color-lunas)" : "var(--color-belum)" }}>
-                  {formatRp(pendapatanBersih)}
-                </div>
+              <div style={{ textAlign: "right" }}>
+                <div className="label-sm">Total Tagihan</div>
+                <b className="mono" style={{ fontSize: 15, color: "var(--color-txt2)" }}>{formatRp(totalTagihan)}</b>
               </div>
             </div>
-          )}
-
+            <div className="seg-bar" role="img" aria-label={`Lunas ${jumlahLunas}, Ditagih ${jumlahDitagih}, Menunggak ${jumlahMenunggak}`}>
+              <i style={{ flex: jumlahLunas || 0.001, background: "var(--color-lunas)" }} />
+              <i style={{ flex: jumlahDitagih || 0.001, background: "var(--color-tunggakan)" }} />
+              <i style={{ flex: jumlahMenunggak || 0.001, background: "var(--color-belum)" }} />
+            </div>
+            <div className="label-sm" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+              <span>Lunas / Total: <b style={{ color: "var(--color-ok-text)" }}>{jumlahLunas} / {filtered.length}</b></span>
+              <span>Ditagih: <b style={{ color: jumlahDitagih > 0 ? "var(--color-warn-text)" : "var(--color-txt3)" }}>{jumlahDitagih} pelanggan</b></span>
+              <span>Menunggak: <b style={{ color: jumlahMenunggak > 0 ? "var(--color-belum)" : "var(--color-txt3)" }}>{jumlahMenunggak} pelanggan</b></span>
+            </div>
+            {totalOps > 0 && (
+              <div style={{ borderTop: "1px solid var(--color-border)", marginTop: 12, paddingTop: 4 }}>
+                <div className="kv"><span>Operasional</span><b className="mono" style={{ color: "var(--color-warn-text)" }}>{formatRp(totalOps)}</b></div>
+                <div className="kv"><span>Pendapatan Bersih</span><b className="mono" style={{ color: pendapatanBersih >= 0 ? "var(--color-ok-text)" : "var(--color-belum)" }}>{formatRp(pendapatanBersih)}</b></div>
+              </div>
+            )}
+          </div>
           <RekapTable
             rows={filtered}
             totalM3={totalM3}
@@ -483,8 +402,7 @@ export default function RekapView() {
             jumlahDitagih={jumlahDitagih}
             jumlahMenunggak={jumlahMenunggak}
           />
-
-          <button onClick={() => fetchData()} className="btn-ghost w-full" style={{ height: 48, fontSize: 13 }}>
+          <button type="button" onClick={() => fetchData()} className="btn-ghost">
             Perbarui Data
           </button>
         </>

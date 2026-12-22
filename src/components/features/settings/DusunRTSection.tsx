@@ -3,11 +3,14 @@ import React from "react";
 import { MapPin, Plus, Edit2, Trash2, ChevronDown, ChevronUp, X } from "lucide-react";
 import { updateSettings } from "@/lib/db";
 import { AppSettings } from "@/types";
+import { useAppStore } from "@/store/useAppStore";
 import SettingsSection from "./SettingsSection";
+import { catatLogAman, detailDusunRT, type AksiDusunRT } from "./logAktivitas";
 import { toast } from "@/lib/toast";
 import ModalPortal from "@/components/ui/ModalPortal";
+import EmptyState from "@/components/ui/EmptyState";
 
-// ── ModalInput
+// ── ModalInput (bottom-sheet; logika simpan/batal sama seperti modal lama)
 function ModalInput({
   title, placeholder, initialValue = "", onSave, onClose,
 }: {
@@ -18,28 +21,29 @@ function ModalInput({
   const handleSave = () => { const t = val.trim(); if (!t) return; onSave(t); };
   return (
     <ModalPortal>
-    <div
-      onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 20px" }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-in-up"
-        style={{ background: "var(--color-card)", borderRadius: 16, padding: 24, width: "100%", maxWidth: 360, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", gap: 16 }}
-      >
-        <div style={{ fontWeight: 800, fontSize: 17, color: "var(--color-txt)" }}>{title}</div>
-        <input
-          className="input-field" type="text" inputMode="text" autoComplete="off"
-          placeholder={placeholder} value={val} onChange={(e) => setVal(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") onClose(); }}
-          autoFocus style={{ fontSize: 16, height: 48 }}
-        />
-        <div className="row-10">
-          <button className="btn-secondary" style={{ flex: 1, height: 48 }} onClick={onClose}>Batal</button>
-          <button className="btn-primary" style={{ flex: 2, height: 48 }} onClick={handleSave} disabled={!val.trim()}>Simpan</button>
+      <div className="bottom-sheet" onClick={onClose}>
+        <div
+          className="bottom-sheet-content"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dusun-modal-title"
+          onClick={(e) => e.stopPropagation()}
+          style={{ display: "flex", flexDirection: "column", gap: 16 }}
+        >
+          <div className="sheet-grab" aria-hidden="true" style={{ marginBottom: 0 }} />
+          <h3 id="dusun-modal-title" style={{ margin: "0 2px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>{title}</h3>
+          <input
+            className="input-field" type="text" inputMode="text" autoComplete="off" aria-label={title}
+            placeholder={placeholder} value={val} onChange={(e) => setVal(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") onClose(); }}
+            autoFocus style={{ fontSize: 16 }}
+          />
+          <div className="row-10">
+            <button className="btn-secondary" style={{ flex: 1 }} onClick={onClose}>Batal</button>
+            <button className="btn-primary" style={{ flex: 2 }} onClick={handleSave} disabled={!val.trim()}>Simpan</button>
+          </div>
         </div>
       </div>
-    </div>
     </ModalPortal>
   );
 }
@@ -50,6 +54,7 @@ interface DusunRTSectionProps {
 }
 
 export default function DusunRTSection({ settings, showConfirm }: DusunRTSectionProps) {
+  const { userRole } = useAppStore();
   const [modal, setModal] = React.useState<{
     type: "tambah-dusun" | "edit-dusun" | "tambah-rt" | null;
     dusun?: string; initialValue?: string;
@@ -60,18 +65,24 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
   const dusunList = settings.dusunList || [];
   const rtPerDusun = settings.rtPerDusun || {};
 
-  const save = async (data: Partial<typeof settings>) => {
+  // Mengembalikan true bila tersimpan (dipakai agar log HANYA dicatat untuk perubahan yang berhasil).
+  const save = async (data: Partial<typeof settings>): Promise<boolean> => {
     setSaving(true);
-    try { await updateSettings(data); toast.success("Tersimpan"); }
-    catch { toast.error("Gagal menyimpan"); }
+    try { await updateSettings(data); toast.success("Tersimpan"); return true; }
+    catch { toast.error("Gagal menyimpan"); return false; }
     finally { setSaving(false); }
   };
+
+  // v1.8.0 poin 8: catat ke Log Aktivitas (kegagalan log tidak menggagalkan perubahan dusun/RT).
+  const catat = (aksi: AksiDusunRT) => { void catatLogAman("ubah_dusun_rt", detailDusunRT(aksi), userRole); };
 
   const closeModal = () => setModal({ type: null });
 
   const tambahDusun = async (name: string) => {
     if (dusunList.includes(name)) { toast.error("Nama dusun sudah ada"); return; }
-    await save({ dusunList: [...dusunList, name].sort(), rtPerDusun: { ...rtPerDusun, [name]: [] } });
+    if (await save({ dusunList: [...dusunList, name].sort(), rtPerDusun: { ...rtPerDusun, [name]: [] } })) {
+      catat({ jenis: "tambah-dusun", dusun: name });
+    }
     closeModal();
   };
 
@@ -82,7 +93,9 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
     const newRtPerDusun = { ...rtPerDusun };
     newRtPerDusun[newName] = newRtPerDusun[oldName] || [];
     delete newRtPerDusun[oldName];
-    await save({ dusunList: newList, rtPerDusun: newRtPerDusun });
+    if (await save({ dusunList: newList, rtPerDusun: newRtPerDusun })) {
+      catat({ jenis: "ubah-dusun", dari: oldName, ke: newName });
+    }
     if (expandedDusun === oldName) setExpandedDusun(newName);
     closeModal();
   };
@@ -93,7 +106,9 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
       async () => {
         const newRtPerDusun = { ...rtPerDusun };
         delete newRtPerDusun[name];
-        await save({ dusunList: dusunList.filter((d) => d !== name), rtPerDusun: newRtPerDusun });
+        if (await save({ dusunList: dusunList.filter((d) => d !== name), rtPerDusun: newRtPerDusun })) {
+          catat({ jenis: "hapus-dusun", dusun: name, jumlahRT: (rtPerDusun[name] || []).length });
+        }
         if (expandedDusun === name) setExpandedDusun(null);
       }, true);
   };
@@ -102,14 +117,18 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
     const current = rtPerDusun[dusun] || [];
     if (current.includes(rt)) { toast.error("RT sudah ada"); return; }
     const newList = [...current, rt].sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
-    await save({ rtPerDusun: { ...rtPerDusun, [dusun]: newList } });
+    if (await save({ rtPerDusun: { ...rtPerDusun, [dusun]: newList } })) {
+      catat({ jenis: "tambah-rt", dusun, rt });
+    }
     closeModal();
   };
 
   const hapusRT = (dusun: string, rt: string) => {
     showConfirm("Hapus RT", `Hapus ${rt} dari Dusun ${dusun}? Data pelanggan tidak terhapus.`, async () => {
       const newList = (rtPerDusun[dusun] || []).filter((r) => r !== rt);
-      await save({ rtPerDusun: { ...rtPerDusun, [dusun]: newList } });
+      if (await save({ rtPerDusun: { ...rtPerDusun, [dusun]: newList } })) {
+        catat({ jenis: "hapus-rt", dusun, rt });
+      }
     }, true);
   };
 
@@ -127,67 +146,66 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
           onSave={(val) => tambahRT(modal.dusun!, val)} onClose={closeModal} />
       )}
 
-      <SettingsSection icon={<MapPin size={18} />} title="Dusun & RT">
-        <div style={{ paddingTop: 12 }}>
-          <button className="btn-primary" style={{ width: "100%", marginBottom: 14, height: 48, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-            onClick={() => setModal({ type: "tambah-dusun" })} disabled={saving}>
-            <Plus size={16} /> Tambah Dusun Baru
-          </button>
+      <SettingsSection title="Dusun dan RT">
+        <button className="btn-primary" onClick={() => setModal({ type: "tambah-dusun" })} disabled={saving}>
+          <Plus size={18} aria-hidden="true" /> Tambah Dusun Baru
+        </button>
 
-          {dusunList.length === 0 ? (
-            <p style={{ fontSize: 13, color: "var(--color-txt3)", textAlign: "center", padding: "8px 0" }}>
-              Belum ada dusun. Klik tombol di atas untuk menambah.
-            </p>
-          ) : dusunList.map((dusun) => (
-            <div key={dusun} style={{ marginBottom: 8, border: "1px solid var(--color-border)", borderRadius: 10, overflow: "hidden" }}>
-              <div style={{ display: "flex", alignItems: "center", padding: "14px 16px", background: "var(--color-bg)", gap: 6 }}>
+        {dusunList.length === 0 ? (
+          <div className="card">
+            <EmptyState icon={<MapPin size={24} aria-hidden="true" />} title="Belum ada dusun." description="Klik tombol di atas untuk menambah." />
+          </div>
+        ) : dusunList.map((dusun) => {
+          const rtList = rtPerDusun[dusun] || [];
+          const terbuka = expandedDusun === dusun;
+          return (
+            <div key={dusun} className="card" style={{ overflow: "hidden" }}>
+              <div className="list-row set-static">
                 <button
-                  onClick={() => setExpandedDusun(expandedDusun === dusun ? null : dusun)}
-                  style={{ flex: 1, textAlign: "left", background: "none", border: "none", cursor: "pointer", fontSize: 15, fontWeight: 700, color: "var(--color-txt)", display: "flex", alignItems: "center", gap: 8 }}
+                  type="button"
+                  className="set-expand"
+                  aria-expanded={terbuka}
+                  aria-label={`Dusun ${dusun}, ${rtList.length} RT`}
+                  onClick={() => setExpandedDusun(terbuka ? null : dusun)}
                 >
-                  <MapPin size={14} style={{ color: "var(--color-primary)", flexShrink: 0 }} />
-                  <span>{dusun}</span>
-                  <span style={{ fontSize: 13, color: "var(--color-txt3)", fontWeight: 400 }}>({(rtPerDusun[dusun] || []).length} RT)</span>
-                  {expandedDusun === dusun
-                    ? <ChevronUp size={14} style={{ marginLeft: "auto", color: "var(--color-txt3)" }} />
-                    : <ChevronDown size={14} style={{ marginLeft: "auto", color: "var(--color-txt3)" }} />}
+                  <span className="set-chip t-green"><MapPin size={17} aria-hidden="true" /></span>
+                  <span className="set-txt"><b>{dusun}</b><small>{rtList.length} RT</small></span>
+                  {terbuka
+                    ? <ChevronUp size={16} className="set-chev" aria-hidden="true" />
+                    : <ChevronDown size={16} className="set-chev" aria-hidden="true" />}
                 </button>
-                <button onClick={() => setModal({ type: "edit-dusun", dusun, initialValue: dusun })}
-                  style={{ color: "var(--color-primary)", background: "none", border: "none", cursor: "pointer", padding: "6px 8px" }}>
-                  <Edit2 size={15} />
+                <button type="button" className="ib-44" aria-label={`Ubah nama dusun ${dusun}`}
+                  onClick={() => setModal({ type: "edit-dusun", dusun, initialValue: dusun })}>
+                  <Edit2 size={16} aria-hidden="true" />
                 </button>
-                <button onClick={() => hapusDusun(dusun)}
-                  style={{ color: "var(--color-belum)", background: "none", border: "none", cursor: "pointer", padding: "6px 8px" }}>
-                  <Trash2 size={15} />
+                <button type="button" className="ib-44 danger" aria-label={`Hapus dusun ${dusun}`} onClick={() => hapusDusun(dusun)}>
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
 
-              {expandedDusun === dusun && (
-                <div style={{ padding: "14px 14px", background: "var(--color-card)", borderTop: "1px solid var(--color-border)" }}>
-                  {(rtPerDusun[dusun] || []).length === 0 ? (
-                    <p style={{ fontSize: 13, color: "var(--color-txt3)", marginBottom: 12, textAlign: "center" }}>Belum ada RT di dusun ini.</p>
+              {terbuka && (
+                <div className="set-rt-body">
+                  {rtList.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)", textAlign: "center" }}>Belum ada RT di dusun ini.</p>
                   ) : (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
-                      {(rtPerDusun[dusun] || []).map((rt) => (
-                        <div key={rt} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 20, background: "var(--color-bg)", border: "1px solid var(--color-border)", fontSize: 13, fontWeight: 600 }}>
-                          <span style={{ color: "var(--color-txt)" }}>{rt}</span>
-                          <button onClick={() => hapusRT(dusun, rt)}
-                            style={{ color: "var(--color-belum)", background: "none", border: "none", cursor: "pointer", padding: 2, lineHeight: 0, display: "flex", alignItems: "center" }}>
-                            <X size={13} />
-                          </button>
-                        </div>
+                    <div className="set-rt-wrap">
+                      {rtList.map((rt) => (
+                        <button key={rt} type="button" className="set-rt" aria-label={`Hapus ${rt} dari Dusun ${dusun}`} onClick={() => hapusRT(dusun, rt)}>
+                          {rt}
+                          <X size={14} aria-hidden="true" />
+                        </button>
                       ))}
                     </div>
                   )}
-                  <button className="btn-secondary" style={{ width: "100%", height: 48, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13 }}
+                  <button className="btn-secondary btn-sm" style={{ width: "100%" }}
                     onClick={() => setModal({ type: "tambah-rt", dusun })} disabled={saving}>
-                    <Plus size={14} /> Tambah RT di {dusun}
+                    <Plus size={15} aria-hidden="true" /> Tambah RT di {dusun}
                   </button>
                 </div>
               )}
             </div>
-          ))}
-        </div>
+          );
+        })}
       </SettingsSection>
     </>
   );

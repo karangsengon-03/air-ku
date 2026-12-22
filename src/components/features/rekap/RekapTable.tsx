@@ -1,7 +1,7 @@
 "use client";
-import { CheckCircle2, Clock, AlertTriangle } from "lucide-react";
-import { formatRp, formatM3, getStatusTagihan, STATUS_TIER_COLOR, STATUS_TIER_BG, STATUS_TIER_LABEL } from "@/lib/helpers";
+import { formatRp, formatM3, getStatusTagihan } from "@/lib/helpers";
 import { RekapRow } from "@/types";
+import TierPill from "@/components/ui/TierPill";
 
 interface RekapTableProps {
   rows: RekapRow[];
@@ -14,95 +14,51 @@ interface RekapTableProps {
   jumlahMenunggak: number;
 }
 
+// Daftar baris rekap (gaya prototipe: baris daftar, bukan tabel lebar) — isi kolom sama dengan zip:
+// No · Nama · Nomor · Dusun/RT · Pakai · Tagihan · Status, plus baris total.
 export default function RekapTable({
   rows, totalM3, totalTerkumpul, totalTagihan, jumlahLunas, jumlahBelum, jumlahDitagih, jumlahMenunggak,
 }: RekapTableProps) {
-  const COL_HEADERS = [
-    { label: "No", align: "center" as const },
-    { label: "Nama", align: "left" as const },
-    { label: "Dusun/RT", align: "left" as const },
-    { label: "Pakai", align: "right" as const },
-    { label: "Tagihan", align: "right" as const },
-    { label: "Status", align: "center" as const },
-  ];
-
   return (
-    <div className="card overflow-hidden mb-3" style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", minWidth: 480, borderCollapse: "collapse", fontSize: 13 }}>
-        <thead>
-          <tr style={{ background: "var(--color-bg)" }}>
-            {COL_HEADERS.map((col) => (
-              <th
-                key={col.label}
-                style={{
-                  padding: "13px 10px", textAlign: col.align, fontWeight: 700,
-                  fontSize: 13, textTransform: "uppercase", letterSpacing: "0.06em",
-                  color: "var(--color-txt3)", borderBottom: "1px solid var(--color-border)", whiteSpace: "nowrap",
-                }}
-              >
-                {col.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, idx) => {
-            const tier = getStatusTagihan(row.status, row.menunggak);
-            const tierColor = STATUS_TIER_COLOR[tier];
-            const tierBg = STATUS_TIER_BG[tier];
-            const tierLabel = STATUS_TIER_LABEL[tier];
-            const TierIcon = tier === "lunas" ? CheckCircle2 : tier === "ditagih" ? Clock : AlertTriangle;
-            return (
-              <tr key={`${row.nomorSambungan}-${idx}`} style={{ background: idx % 2 === 0 ? "var(--color-card)" : "var(--color-bg)" }}>
-                <td style={{ padding: "13px 10px", textAlign: "center", color: "var(--color-txt3)", fontSize: 13 }}>{idx + 1}</td>
-                <td style={{ padding: "13px 10px" }}>
-                  <div className="font-semibold" style={{ color: "var(--color-txt)" }}>{row.nama}</div>
-                  <div className="text-xs" style={{ color: "var(--color-txt3)" }}>{row.nomorSambungan}</div>
-                </td>
-                <td style={{ padding: "13px 10px", color: "var(--color-txt2)", fontSize: 13 }}>
-                  {row.dusun ? `${row.dusun} / ` : ""}RT {row.rt}
-                </td>
-                <td style={{ padding: "13px 10px", textAlign: "right", fontFamily: "JetBrains Mono, monospace", color: "var(--color-txt2)" }}>
-                  {formatM3(row.pemakaian)}
-                </td>
-                <td style={{ padding: "13px 10px", textAlign: "right", fontFamily: "JetBrains Mono, monospace", fontWeight: 600, color: "var(--color-txt)" }}>
-                  {row.total > 0 ? formatRp(row.total) : <span style={{ color: "var(--color-txt3)" }}>—</span>}
-                </td>
-                <td style={{ padding: "13px 10px", textAlign: "center" }}>
-                  <span style={{
-                    display: "inline-flex", alignItems: "center", gap: 4,
-                    fontSize: 13, padding: "3px 8px", borderRadius: 20, fontWeight: 700,
-                    background: tierBg, color: tierColor,
-                  }}>
-                    <TierIcon size={10} />
-                    {tierLabel}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          <tr style={{ background: "var(--color-bg)", borderTop: "2px solid var(--color-border)" }}>
-            <td colSpan={3} style={{ padding: "13px 10px", fontWeight: 700, fontSize: 13, color: "var(--color-txt2)" }}>
-              Total ({rows.length} pelanggan)
-            </td>
-            <td style={{ padding: "13px 10px", textAlign: "right", fontFamily: "JetBrains Mono, monospace", fontWeight: 700, color: "var(--color-txt)" }}>
-              {formatM3(totalM3)}
-            </td>
-            <td style={{ padding: "13px 10px", textAlign: "right", fontFamily: "JetBrains Mono, monospace", fontWeight: 700, color: "var(--color-primary)" }}>
-              {formatRp(totalTerkumpul)}
-              <div style={{ fontSize: 13, color: "var(--color-txt3)", fontWeight: 400 }}>/ {formatRp(totalTagihan)}</div>
-            </td>
-            <td style={{ padding: "13px 10px", textAlign: "center", fontSize: 13, color: "var(--color-txt3)" }}>
-              <div style={{ color: "var(--color-lunas)", fontWeight: 700 }}>{jumlahLunas} Lunas</div>
-              {jumlahDitagih > 0 && <div style={{ color: "var(--color-tunggakan)", fontWeight: 700 }}>{jumlahDitagih} Ditagih</div>}
-              {jumlahMenunggak > 0 && <div style={{ color: "var(--color-belum)", fontWeight: 700 }}>{jumlahMenunggak} Menunggak</div>}
-              {jumlahBelum > 0 && <div style={{ color: "var(--color-txt3)", fontSize: 11 }}>{jumlahBelum} belum dibayar</div>}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+    <div className="card">
+      {rows.map((row, idx) => {
+        const tier = getStatusTagihan(row.status, row.menunggak);
+        return (
+          <div key={`${row.nomorSambungan}-${idx}`} className="rk-row">
+            <span className="mono" style={{ width: 22, color: "var(--color-txt3)", fontSize: 12, flexShrink: 0 }}>{idx + 1}</span>
+            <div className="flex-min">
+              <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.nama}</div>
+              <div className="label-sm" style={{ marginTop: 1 }}>
+                {row.nomorSambungan} · {row.dusun ? `${row.dusun} / ` : ""}RT {row.rt} · <span className="mono">{formatM3(row.pemakaian)}</span>
+              </div>
+            </div>
+            <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+              <b className="mono" style={{ fontSize: 14, color: "var(--color-txt)" }}>
+                {row.total > 0 ? formatRp(row.total) : <span style={{ color: "var(--color-txt3)" }}>—</span>}
+              </b>
+              <TierPill tier={tier} />
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Total */}
+      <div className="rk-row" style={{ background: "var(--color-bg)", alignItems: "flex-start" }}>
+        <div className="flex-min">
+          <b style={{ fontSize: 13, color: "var(--color-txt2)" }}>Total ({rows.length} pelanggan)</b>
+          <div className="label-sm mono" style={{ marginTop: 2 }}>{formatM3(totalM3)}</div>
+          <div className="label-sm" style={{ marginTop: 4, lineHeight: 1.5 }}>
+            <span style={{ color: "var(--color-ok-text)", fontWeight: 700 }}>{jumlahLunas} Lunas</span>
+            {jumlahDitagih > 0 && <span style={{ color: "var(--color-warn-text)", fontWeight: 700 }}> · {jumlahDitagih} Ditagih</span>}
+            {jumlahMenunggak > 0 && <span style={{ color: "var(--color-belum)", fontWeight: 700 }}> · {jumlahMenunggak} Menunggak</span>}
+            {jumlahBelum > 0 && <div>{jumlahBelum} belum dibayar</div>}
+          </div>
+        </div>
+        <div style={{ textAlign: "right", flexShrink: 0 }}>
+          <b className="mono" style={{ fontSize: 15, color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
+          <div className="label-sm mono">/ {formatRp(totalTagihan)}</div>
+        </div>
+      </div>
     </div>
   );
 }

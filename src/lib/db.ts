@@ -7,6 +7,7 @@ import {
   onSnapshot,
   addDoc,
   updateDoc,
+  setDoc,
   deleteDoc,
   getDocs,
   getDoc,
@@ -718,16 +719,62 @@ export async function exportBackup(): Promise<BackupData> {
 }
 
 export async function importBackup(data: BackupData): Promise<void> {
-  // Restore each collection with batched writes (max 500 per batch)
-  const collections = [
-    { name: "members", docs: data.members },
-    { name: "tagihan", docs: data.tagihan },
-    { name: "operasional", docs: data.operasional },
-    { name: "activityLog", docs: data.activityLog },
-    { name: "hargaHistory", docs: data.hargaHistory },
-  ];
+  // v1.8.1 Tahap 5 (P1): validasi bentuk berkas SEBELUM menulis apa pun. `members` dan `tagihan` wajib ada;
+  // `operasional`, `activityLog`, `hargaHistory` yang tidak ada (atau null) dianggap kosong. Berkas berbentuk
+  // salah ditolak dengan galat ber-`code: "backup-tidak-valid"` dan 0 penulisan (tidak ada impor sebagian).
+  const NAMA_KOLEKSI: Record<string, string> = {
+    members: "pelanggan", tagihan: "tagihan", operasional: "pengeluaran", activityLog: "log aktivitas", hargaHistory: "riwayat tarif",
+  };
+  const tolak = (pesan: string) =>
+    Object.assign(new Error(`Berkas backup tidak valid: ${pesan} Tidak ada data yang diubah.`), { code: "backup-tidak-valid" });
+  const berkas = (data ?? {}) as unknown as Record<string, unknown>;
+  const idSah = (id: unknown) =>
+    id === undefined || id === null || id === "" ||
+    (typeof id === "string" && !id.includes("/") && id !== "." && id !== ".." && !/^__.*__$/.test(id));
+  const collections: { name: string; docs: unknown[] }[] = [];
+  for (const { name, wajib } of [
+    { name: "members", wajib: true },
+    { name: "tagihan", wajib: true },
+    { name: "operasional", wajib: false },
+    { name: "activityLog", wajib: false },
+    { name: "hargaHistory", wajib: false },
+  ]) {
+    const nilai = berkas[name];
+    if (nilai === undefined || nilai === null) {
+      if (wajib) throw tolak(`data ${NAMA_KOLEKSI[name]} ("${name}") tidak ditemukan.`);
+      collections.push({ name, docs: [] });
+      continue;
+    }
+    if (!Array.isArray(nilai)) throw tolak(`data ${NAMA_KOLEKSI[name]} ("${name}") harus berupa daftar.`);
+    nilai.forEach((item, i) => {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) {
+        throw tolak(`data ${NAMA_KOLEKSI[name]} nomor ${i + 1} bukan data yang benar.`);
+      }
+      if (!idSah((item as Record<string, unknown>).id)) {
+        throw tolak(`data ${NAMA_KOLEKSI[name]} nomor ${i + 1} memiliki ID yang tidak sah.`);
+      }
+    });
+    collections.push({ name, docs: nilai });
+  }
+  const settings = berkas.settings;
+  if (settings !== undefined && settings !== null && (typeof settings !== "object" || Array.isArray(settings))) {
+    throw tolak(`pengaturan ("settings") harus berupa objek.`);
+  }
 
+  // Restore each collection with batched writes (max 500 per batch)
   for (const col of collections) {
+    // v1.8.2: `activityLog` bersifat append-only di firestore.rules (update ditolak). `batch.set` pada dokumen yang
+    // SUDAH ADA dihitung sebagai update → seluruh batch ditolak bila impor dilakukan ke database yang masih menyimpan
+    // log berID sama. Log tidak pernah berubah, jadi melewati ID yang sudah ada menghasilkan data yang identik.
+    let logSudahAda: Set<string> | null = null;
+    if (col.name === "activityLog" && col.docs.length > 0) {
+      try {
+        const snap = await getDocs(collection(db, "activityLog"));
+        logSudahAda = new Set(snap.docs.map((x) => x.id));
+      } catch {
+        logSudahAda = null; // gagal membaca → tulis semua seperti semula (galat asli akan tampil bila memang ditolak)
+      }
+    }
     // Process in chunks of 450
     for (let i = 0; i < col.docs.length; i += 450) {
       const chunk = col.docs.slice(i, i + 450);
@@ -737,13 +784,22 @@ export async function importBackup(data: BackupData): Promise<void> {
         const id = d.id as string;
         const { id: _id, ...rest } = d;
         void _id;
-        // Convert ISO strings back to Timestamps for known date fields
-        const dateFields = ["createdAt", "tanggal", "tanggalEntry", "tanggalBayar", "ts"];
+        if (logSudahAda && id && logSudahAda.has(id)) continue;
+        // Convert ISO strings back to Timestamps for known date fields.
+        // v1.8.2: ditambah tanggalTerdaftar / tanggalPendaftaranPertama / tanggalNonaktif (di Firestore bertipe
+        // Timestamp; saat ekspor menjadi teks ISO, dulu tidak dikembalikan sehingga terbaca null oleh aplikasi).
+        const dateFields = [
+          "createdAt", "tanggal", "tanggalEntry", "tanggalBayar", "ts",
+          "tanggalTerdaftar", "tanggalPendaftaranPertama", "tanggalNonaktif",
+        ];
         const converted: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(rest)) {
           if (dateFields.includes(k) && typeof v === "string" && v) {
+            // Tanggal tak terbaca dibiarkan apa adanya (Timestamp.fromDate(Invalid Date) tidak melempar galat,
+            // tetapi menghasilkan Timestamp rusak).
             try {
-              converted[k] = Timestamp.fromDate(new Date(v));
+              const tgl = new Date(v);
+              converted[k] = Number.isNaN(tgl.getTime()) ? v : Timestamp.fromDate(tgl);
             } catch {
               converted[k] = v;
             }
@@ -758,8 +814,15 @@ export async function importBackup(data: BackupData): Promise<void> {
     }
   }
 
-  // Restore settings
-  if (data.settings) {
-    await updateDoc(doc(db, "settings", "main"), data.settings as Record<string, unknown>);
+  // Restore settings (DEFAULT E2): updateDoc seperti semula; bila dokumen settings/main belum ada (galat
+  // "not-found", mis. proyek Firestore baru) → setDoc. `settings` kosong/null dilewati.
+  if (settings && Object.keys(settings as object).length > 0) {
+    const settingsRef = doc(db, "settings", "main");
+    try {
+      await updateDoc(settingsRef, settings as Record<string, unknown>);
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code !== "not-found") throw err;
+      await setDoc(settingsRef, settings as Record<string, unknown>);
+    }
   }
 }

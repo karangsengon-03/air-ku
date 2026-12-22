@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -7,32 +7,112 @@ import { signInWithEmailAndPassword, browserLocalPersistence, setPersistence } f
 import { auth } from "@/lib/firebase";
 import { useAppStore } from "@/store/useAppStore";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, LogIn, RefreshCw, User } from "lucide-react";
-import { APP_NAME } from "@/lib/constants";
+import { AlertCircle, Eye, EyeOff, KeyRound, LogIn, Mail, RefreshCw } from "lucide-react";
+import { APP_NAME, APP_VERSION } from "@/lib/constants";
+import Avatar from "@/components/ui/Avatar";
 import { handleFirebaseError } from "@/lib/firebase-errors";
 import { loginSchema, LoginFormValues } from "@/schemas";
+import {
+  AkunTersimpan,
+  PESAN_LUPAKAN_AKUN,
+  bacaAkunTersimpan,
+  lupakanAkunTersimpan,
+  simpanAkunTersimpan,
+} from "@/components/features/auth/akunTersimpan";
 
-const SAVED_EMAIL_KEY = "airku_saved_email";
-const SAVED_PW_KEY = "airku_saved_pw";
+// Penutup 1.8.0 (poin 11b): akun tersimpan TIDAK lagi dibaca saat render. Server tidak punya localStorage, jadi
+// render server dan render hidrasi pertama memakai getServerSnapshot; setelah hidrasi React membaca localStorage
+// (getSnapshot) — tanpa galat hidrasi. Dibaca SEKALI per kemunculan halaman, isi localStorage tidak diubah.
+// v1.8.1 (P8): getServerSnapshot kini mengembalikan sentinel null = "belum dibaca" (bukan "tanpa akun"): selama itu
+// halaman menampilkan PENAHAN berukuran kartu (tanpa kontrol), bukan form yang lalu berganti jadi kartu akun
+// (kilatan; di ponsel lambat form sempat tampil dan bisa diketik sebelum JS aktif). Navigasi sisi-klien (tanpa
+// hidrasi) langsung memakai getSnapshot, jadi langsung benar tanpa penahan.
+const TANPA_AKUN_TERSIMPAN: AkunTersimpan = { email: null, pw: null };
+const BELUM_DIBACA = null;
 
-function getSavedCredentials() {
-  if (typeof window === "undefined") return { email: null, pw: null };
+function buatSumberAkunTersimpan() {
+  let cache: AkunTersimpan | null = null;
+  const pendengar = new Set<() => void>();
   return {
-    email: localStorage.getItem(SAVED_EMAIL_KEY),
-    pw: localStorage.getItem(SAVED_PW_KEY),
+    langgan: (beritahu: () => void) => {
+      pendengar.add(beritahu);
+      return () => {
+        pendengar.delete(beritahu);
+      };
+    },
+    ambil: (): AkunTersimpan | null => cache ?? (cache = bacaAkunTersimpan()),
+    ambilServer: (): AkunTersimpan | null => BELUM_DIBACA,
+    // v1.8.1 (P3a): "Lupakan akun ini" — hapus HANYA dua kunci akun tersimpan lalu beri tahu React supaya kartu
+    // langsung berganti ke form kosong (tanpa memuat ulang). Sesi Firebase tidak disentuh.
+    lupakan: () => {
+      lupakanAkunTersimpan();
+      cache = TANPA_AKUN_TERSIMPAN;
+      pendengar.forEach((beritahu) => beritahu());
+    },
   };
+}
+
+// v1.8.1 (P8): penahan berukuran kartu akun tersimpan — dipakai SAMPAI akun tersimpan dibaca. TANPA kontrol interaktif
+// (tak ada yang bisa diketik sebelum JS aktif). Tinggi tiap blok = elemen aslinya di kartu akun tersimpan, DIUKUR di
+// browser (judul 21, akun 70, tombol 56, dua tautan 44, jarak 14 dari .lgn-stack) supaya halaman tidak melompat saat
+// kartu muncul; diverifikasi oleh skenario M8 (ukuran awal = akhir, 0 px selisih).
+function PenahanKartu() {
+  const blok = (tinggi: number, lebar: string, radius?: string) => ({
+    height: tinggi, width: lebar, justifySelf: "center" as const, ...(radius ? { borderRadius: radius } : {}),
+  });
+  return (
+    <div className="lgn-stack" role="status" aria-label="Memuat">
+      <div className="skeleton" style={{ ...blok(21, "46%"), justifySelf: "start" }} />
+      <div className="skeleton" style={blok(70, "100%", "18px")} />
+      <div className="skeleton" style={blok(56, "100%")} />
+      <div className="skeleton" style={blok(44, "34%")} />
+      <div className="skeleton" style={blok(44, "42%")} />
+    </div>
+  );
+}
+
+// v1.8.1 (P3a): tautan "Lupakan akun ini" + konfirmasi INLINE di kartu (bukan showConfirm — halaman Login di luar AppShell).
+// Keadaan "sedang konfirmasi" milik subkomponen ini, jadi ikut hilang bersama kartu akun tersimpan.
+function TautanLupakan({ nonaktif, onLupakan }: { nonaktif: boolean; onLupakan: () => void }) {
+  const [konfirmasi, setKonfirmasi] = useState(false);
+  if (!konfirmasi) {
+    return (
+      <button type="button" className="lgn-link" disabled={nonaktif} onClick={() => setKonfirmasi(true)}>
+        Lupakan akun ini
+      </button>
+    );
+  }
+  return (
+    <div className="lgn-saved" role="alertdialog" aria-labelledby="lgn-lupakan-teks" style={{ display: "grid", gap: 12 }}>
+      <p id="lgn-lupakan-teks" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "var(--color-txt2)" }}>
+        {PESAN_LUPAKAN_AKUN}
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <button type="button" className="btn-secondary btn-sm" disabled={nonaktif} onClick={() => setKonfirmasi(false)}>
+          Batal
+        </button>
+        <button type="button" className="btn-primary btn-danger btn-sm" disabled={nonaktif} onClick={onLupakan}>
+          Lupakan
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export default function LoginPage() {
   const { firebaseUser, authLoading } = useAppStore();
   const router = useRouter();
 
-  const saved = getSavedCredentials();
-  const [savedEmail] = useState<string | null>(saved.email);
-  const [savedPw] = useState<string | null>(saved.pw);
+  const [sumberAkun] = useState(buatSumberAkunTersimpan);
+  const saved = useSyncExternalStore(sumberAkun.langgan, sumberAkun.ambil, sumberAkun.ambilServer);
+  const sudahDibaca = saved !== null;
+  const savedEmail = saved?.email ?? null;
+  const savedPw = saved?.pw ?? null;
   const [useGantiAkun, setGantiAkun] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [loginError, setLoginError] = useState("");
+  // Poin 11a: jalur akun tersimpan tidak lewat handleSubmit RHF, jadi status prosesnya dipegang sendiri.
+  const [savedSubmitting, setSavedSubmitting] = useState(false);
 
   const {
     register,
@@ -41,8 +121,16 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: saved.email ?? "", password: saved.pw ?? "" },
+    defaultValues: { email: "", password: "" },
   });
+  const sedangProses = isSubmitting || savedSubmitting;
+
+  // Paritas perilaku lama: nilai awal form = akun tersimpan (penting bila hanya email yang tersimpan).
+  // Render hidrasi pertama memakai "tanpa akun", jadi isinya dipasang begitu akun tersimpan terbaca.
+  useEffect(() => {
+    if (saved?.email) setValue("email", saved.email);
+    if (saved?.pw) setValue("password", saved.pw);
+  }, [saved, setValue]);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -56,8 +144,7 @@ export default function LoginPage() {
     try {
       await setPersistence(auth, browserLocalPersistence);
       await signInWithEmailAndPassword(auth, data.email.trim(), data.password);
-      localStorage.setItem(SAVED_EMAIL_KEY, data.email.trim());
-      localStorage.setItem(SAVED_PW_KEY, data.password);
+      simpanAkunTersimpan(data.email.trim(), data.password);
       router.replace("/dashboard");
     } catch (err: unknown) {
       setLoginError(handleFirebaseError(err));
@@ -66,13 +153,24 @@ export default function LoginPage() {
 
   const handleLoginWithSaved = async () => {
     setLoginError("");
+    setSavedSubmitting(true);
     try {
       await setPersistence(auth, browserLocalPersistence);
       await signInWithEmailAndPassword(auth, savedEmail!, savedPw!);
       router.replace("/dashboard");
     } catch (err: unknown) {
       setLoginError(handleFirebaseError(err));
+    } finally {
+      setSavedSubmitting(false);
     }
+  };
+
+  const handleLupakan = () => {
+    // Isian form tadinya terisi dari akun tersimpan → kosongkan; lalu hapus dua kunci dan beri tahu React (kartu → form).
+    setValue("email", "");
+    setValue("password", "");
+    setLoginError("");
+    sumberAkun.lupakan();
   };
 
   const handleGantiAkun = () => {
@@ -83,155 +181,132 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{
-      minHeight: "100svh", display: "flex", flexDirection: "column",
-      alignItems: "center", justifyContent: "center",
-      background: "var(--color-bg)", padding: 20,
-    }}>
-      {/* Logo */}
-      <div style={{ marginBottom: 32, textAlign: "center" }}>
-        <Image
-          src="/icons/icon-192.png"
-          alt={APP_NAME}
-          width={80}
-          height={80}
-          style={{ borderRadius: 20, marginBottom: 14, boxShadow: "0 4px 16px rgba(3,105,161,0.3)", display: "block", margin: "0 auto 14px" }}
-        />
-        <h1 style={{ fontSize: 28, fontWeight: 800, color: "var(--color-txt)", margin: 0 }}>{APP_NAME}</h1>
-        <p style={{ fontSize: 14, color: "var(--color-txt3)", marginTop: 4 }}>Manajemen Iuran Air Desa</p>
-      </div>
-
-      {/* Card */}
-      <div className="card" style={{ width: "min(100%, 380px)", padding: 28, minHeight: 340 }}>
-
-        {/* MODE: Ada credential tersimpan & belum ganti akun */}
-        {hasSaved ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, color: "var(--color-txt)", margin: 0 }}>Selamat Datang</h2>
-
-            {/* Akun tersimpan */}
-            <div style={{
-              background: "var(--color-bg)", borderRadius: 10, padding: "12px 14px",
-              display: "flex", alignItems: "center", gap: 12, border: "1px solid var(--color-border)",
-            }}>
-              <div style={{
-                width: 40, height: 40, borderRadius: "50%",
-                background: "rgba(3,105,161,0.12)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                flexShrink: 0,
-              }}>
-                <User size={20} style={{ color: "var(--color-primary)" }} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {savedEmail}
-                </div>
-                <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>Akun tersimpan</div>
-              </div>
-            </div>
-
-            {loginError && (
-              <div style={{
-                background: "rgba(185,28,28,0.1)", color: "var(--color-belum)",
-                borderRadius: 8, padding: "10px 14px", fontSize: 13, fontWeight: 500,
-              }}>{loginError}</div>
-            )}
-
-            <button className="btn-primary" style={{ height: 52 }}
-              onClick={handleLoginWithSaved} disabled={isSubmitting}>
-              {isSubmitting ? <><RefreshCw size={18} /> Memuat…</> : <><LogIn size={18} /> Masuk</>}
-            </button>
-
-            <button
-              onClick={handleGantiAkun}
-              style={{
-                background: "none", border: "none", cursor: "pointer",
-                color: "var(--color-txt3)", fontSize: 13, fontWeight: 600,
-                padding: "4px 0", textDecoration: "underline",
-              }}
-            >
-              Ganti Akun
-            </button>
+    <div className="lgn">
+      <div className="lgn-in">
+        {/* Logo */}
+        <div className="lgn-brand">
+          <div className="lgn-logo">
+            <Image src="/icons/icon-192.png" alt={APP_NAME} width={84} height={84} priority />
           </div>
+          <h1>{APP_NAME}</h1>
+          <p>Manajemen Iuran Air Desa</p>
+        </div>
 
-        ) : (
-          /* MODE: Form manual (pertama kali / ganti akun) */
-          <div>
-            <h2 style={{ fontSize: 18, fontWeight: 700, color: "var(--color-txt)", marginBottom: 20 }}>
-              {useGantiAkun ? "Ganti Akun" : "Masuk"}
-            </h2>
+        {/* Card */}
+        <div className="card lgn-card" aria-busy={sudahDibaca ? undefined : true}>
 
-            <form onSubmit={handleSubmit(onSubmit)} noValidate style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div>
-                <label htmlFor="login-email" style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  Email
-                </label>
-                <input
-                  id="login-email"
-                  type="email"
-                  className="input-field"
-                  placeholder="nama@email.com"
-                  autoComplete="email"
-                  {...register("email")}
-                />
-                {errors.email && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.email.message}</p>}
-              </div>
+          {/* MODE: akun tersimpan BELUM dibaca (render server + hidrasi pertama) → penahan berukuran kartu, tanpa kontrol */}
+          {!sudahDibaca ? (
+            <PenahanKartu />
 
-              <div>
-                <label htmlFor="login-password" style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  Kata Sandi
-                </label>
-                <div style={{ position: "relative" }}>
-                  <input
-                    id="login-password"
-                    type={showPw ? "text" : "password"}
-                    className="input-field"
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                    style={{ paddingRight: 48 }}
-                    {...register("password")}
-                  />
-                  <button type="button" onClick={() => setShowPw(!showPw)} style={{
-                    position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
-                    background: "none", border: "none", cursor: "pointer",
-                    color: "var(--color-txt3)", padding: 4,
-                  }}>
-                    {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+          /* MODE: Ada credential tersimpan & belum ganti akun */
+          ) : hasSaved ? (
+            <div className="lgn-stack">
+              <h2 className="lgn-h2" style={{ marginBottom: 0 }}>Selamat Datang</h2>
+
+              {/* Akun tersimpan */}
+              <div className="lgn-saved">
+                <Avatar name={savedEmail!.split("@")[0]} size={44} />
+                <div className="flex-min">
+                  <b>{savedEmail}</b>
+                  <small>Akun tersimpan</small>
                 </div>
-                {errors.password && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.password.message}</p>}
               </div>
 
               {loginError && (
-                <div style={{
-                  background: "rgba(185,28,28,0.1)", color: "var(--color-belum)",
-                  borderRadius: 8, padding: "10px 14px", fontSize: 13, fontWeight: 500,
-                }}>{loginError}</div>
+                <div className="lgn-err" role="alert" style={{ color: "var(--color-belum)" }}>
+                  <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{loginError}</span>
+                </div>
               )}
 
-              <button type="submit" className="btn-primary" style={{ height: 52, marginTop: 4 }} disabled={isSubmitting}>
-                {isSubmitting ? <><RefreshCw size={18} /> Memuat…</> : <><LogIn size={18} /> Masuk</>}
+              <button className="btn-primary" style={{ height: 56 }}
+                onClick={handleLoginWithSaved} disabled={sedangProses}>
+                {sedangProses ? <><RefreshCw size={18} /> Memuat…</> : <><LogIn size={18} /> Masuk</>}
               </button>
 
-              {useGantiAkun && savedEmail && (
-                <button type="button"
-                  onClick={() => {
-                    setGantiAkun(false);
-                    setValue("email", savedEmail);
-                    setValue("password", savedPw || "");
-                    setLoginError("");
-                  }}
-                  style={{
-                    background: "none", border: "none", cursor: "pointer",
-                    color: "var(--color-txt3)", fontSize: 13, fontWeight: 600,
-                    padding: "4px 0", textDecoration: "underline",
-                  }}>
-                  Batal
+              <button type="button" className="lgn-link" onClick={handleGantiAkun}>
+                Ganti Akun
+              </button>
+
+              <TautanLupakan nonaktif={sedangProses} onLupakan={handleLupakan} />
+            </div>
+
+          ) : (
+            /* MODE: Form manual (pertama kali / ganti akun) */
+            <div>
+              <h2 className="lgn-h2">
+                {useGantiAkun ? "Ganti Akun" : "Masuk"}
+              </h2>
+
+              <form onSubmit={handleSubmit(onSubmit)} noValidate className="lgn-stack">
+                <div>
+                  <label htmlFor="login-email" className="lgn-lbl">Email</label>
+                  <div className="lgn-ifl">
+                    <Mail size={18} className="lgn-ico" aria-hidden="true" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      className="input-field"
+                      placeholder="nama@email.com"
+                      autoComplete="email"
+                      aria-invalid={errors.email ? true : undefined}
+                      {...register("email")}
+                    />
+                  </div>
+                  {errors.email && <p className="lgn-fe" style={{ color: "var(--color-belum)" }}><AlertCircle size={14} aria-hidden="true" />{errors.email.message}</p>}
+                </div>
+
+                <div>
+                  <label htmlFor="login-password" className="lgn-lbl">Kata sandi</label>
+                  <div className="lgn-ifl">
+                    <KeyRound size={18} className="lgn-ico" aria-hidden="true" />
+                    <input
+                      id="login-password"
+                      type={showPw ? "text" : "password"}
+                      className="input-field"
+                      placeholder="••••••••"
+                      autoComplete="current-password"
+                      aria-invalid={errors.password ? true : undefined}
+                      style={{ paddingRight: 52 }}
+                      {...register("password")}
+                    />
+                    <button type="button" className="lgn-eye" onClick={() => setShowPw(!showPw)}
+                      aria-label={showPw ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}>
+                      {showPw ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {errors.password && <p className="lgn-fe" style={{ color: "var(--color-belum)" }}><AlertCircle size={14} aria-hidden="true" />{errors.password.message}</p>}
+                </div>
+
+                {loginError && (
+                  <div className="lgn-err" role="alert" style={{ color: "var(--color-belum)" }}>
+                    <AlertCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                <button type="submit" className="btn-primary" style={{ height: 56, marginTop: 2 }} disabled={sedangProses}>
+                  {sedangProses ? <><RefreshCw size={18} /> Memuat…</> : <><LogIn size={18} /> Masuk</>}
                 </button>
-              )}
-            </form>
-          </div>
-        )}
+
+                {useGantiAkun && savedEmail && (
+                  <button type="button" className="lgn-link"
+                    onClick={() => {
+                      setGantiAkun(false);
+                      setValue("email", savedEmail);
+                      setValue("password", savedPw || "");
+                      setLoginError("");
+                    }}>
+                    Batal
+                  </button>
+                )}
+              </form>
+            </div>
+          )}
+        </div>
+
+        <p className="lgn-foot">{APP_NAME} · v{APP_VERSION}</p>
       </div>
     </div>
   );
