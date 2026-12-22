@@ -192,7 +192,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
             return (
               <div key={idx} className="card card-pad col-12">
                 <div className="mem-top">
-                  <b style={{ fontSize: 15, fontWeight: 800, color: "var(--color-txt)" }}>Blok {idx + 1}</b>
+                  <b style={{ fontSize: "var(--fs-md)", fontWeight: 800, color: "var(--color-txt)" }}>Blok {idx + 1}</b>
                   {idx >= 2 && (
                     <button type="button" className="ib-44 danger" aria-label={`Hapus blok ${idx + 1}`} onClick={() => hapusBlok(idx)}>
                       <Trash2 size={16} aria-hidden="true" />
@@ -264,7 +264,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
                   { key: "global", label: "Global per Bulan" },
                 ]}
               />
-              <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)", lineHeight: 1.5 }}>
+              <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--color-txt2)", lineHeight: 1.5 }}>
                 {modeTarif === "per_pelanggan"
                   ? "Admin/penagih pilih mode Iuran Rata atau Meter Air per pelanggan saat entry."
                   : "Semua entry bulan ini mengikuti mode yang dipilih di bawah."}
@@ -320,8 +320,8 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
         <>
           {/* Tarif aktif */}
           <div className="card hero-set">
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,.8)" }}>Abonemen/bulan</div>
-            <div className="mono" style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-.8px", margin: "4px 0 12px", lineHeight: 1.05 }}>
+            <div style={{ fontSize: "var(--fs-xs)", color: "#fff" }}>Abonemen/bulan</div>
+            <div className="mono" style={{ fontSize: "var(--fs-2xl)", fontWeight: 700, letterSpacing: "-.8px", margin: "4px 0 12px", lineHeight: 1.05 }}>
               {formatRp(settings.abonemen)}
             </div>
             <span className="hero-pill">Tarif Aktif · {displayBlok.length} Blok</span>
@@ -341,7 +341,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
                     </b>
                     <small>{rangeLabel}</small>
                   </span>
-                  <b className="mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--color-txt)" }}>
+                  <b className="mono" style={{ fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--color-txt)" }}>
                     {formatRp(blok.harga)}{tipe === "flat" ? "/bulan" : "/m³"}
                   </b>
                 </div>
@@ -393,7 +393,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
           <div className="bottom-sheet" onClick={() => setShowHistory(false)}>
             <div className="bottom-sheet-content" role="dialog" aria-modal="true" aria-labelledby="tarif-riwayat-title" onClick={(e) => e.stopPropagation()}>
               <div className="sheet-grab" aria-hidden="true" />
-              <h3 id="tarif-riwayat-title" style={{ margin: "0 2px 12px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+              <h3 id="tarif-riwayat-title" style={{ margin: "0 2px 12px", fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
                 Riwayat Perubahan Tarif
               </h3>
               {history.length === 0 ? (
@@ -405,26 +405,26 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
                   {history.map((h, i) => (
                     <div key={h.id || i} className="tg-row">
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 4 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt)" }}>{formatTanggal(h.tanggal)}</span>
-                        <span style={{ fontSize: 13, color: "var(--color-txt2)", textAlign: "right", overflowWrap: "anywhere" }}>{h.diubahOleh}</span>
+                        <span style={{ fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--color-txt)" }}>{formatTanggal(h.tanggal)}</span>
+                        <span style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)", textAlign: "right", overflowWrap: "anywhere" }}>{h.diubahOleh}</span>
                       </div>
                       {h.blokTarif && h.blokTarif.length > 0 ? (
                         h.blokTarif.map((b, bi) => {
                           const prevB = bi > 0 ? h.blokTarif![bi - 1].batasAtas : 0;
                           const tipe = b.tipe ?? "per_m3";
                           return (
-                            <div key={bi} className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>
+                            <div key={bi} className="mono" style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>
                               Blok {bi + 1} [{tipe === "flat" ? "Flat" : "Per m³"}]: {formatRp(b.harga)}{tipe === "flat" ? "/bln" : "/m³"} {b.batasAtas !== null ? `(${prevB}–${b.batasAtas}m³)` : `(>${prevB}m³)`}
                             </div>
                           );
                         })
                       ) : (
                         <>
-                          <div className="mono" style={{ fontSize: 13, color: "var(--color-txt)" }}>Abonemen: {formatRp(h.abonemen)} · Blok1: {formatRp(h.hargaBlok1)}/m³</div>
-                          <div className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>Batas: {h.batasBlok}m³ · Blok2: {formatRp(h.hargaBlok2)}/m³</div>
+                          <div className="mono" style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt)" }}>Abonemen: {formatRp(h.abonemen)} · Blok1: {formatRp(h.hargaBlok1)}/m³</div>
+                          <div className="mono" style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>Batas: {h.batasBlok}m³ · Blok2: {formatRp(h.hargaBlok2)}/m³</div>
                         </>
                       )}
-                      {h.catatan && <div style={{ fontSize: 13, color: "var(--color-txt2)", marginTop: 4, fontStyle: "italic" }}>{h.catatan}</div>}
+                      {h.catatan && <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)", marginTop: 4, fontStyle: "italic" }}>{h.catatan}</div>}
                     </div>
                   ))}
                 </div>

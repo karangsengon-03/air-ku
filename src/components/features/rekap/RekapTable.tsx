@@ -27,15 +27,15 @@ export default function RekapTable({
         const tampil = row.tanpaDokumen ? getStatusTampil("belum", false, row.fase ?? "periode") : null;
         return (
           <div key={`${row.nomorSambungan}-${idx}`} className="rk-row">
-            <span className="mono" style={{ width: 22, color: "var(--color-txt3)", fontSize: 12, flexShrink: 0 }}>{idx + 1}</span>
+            <span className="mono" style={{ width: 22, color: "var(--color-txt3)", fontSize: "var(--fs-xs)", flexShrink: 0 }}>{idx + 1}</span>
             <div className="flex-min">
-              <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.nama}</div>
+              <div style={{ fontWeight: 700, fontSize: "var(--fs-sm)", color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.nama}</div>
               <div className="label-sm" style={{ marginTop: 1 }}>
                 {row.nomorSambungan} · {row.dusun ? `${row.dusun} / ` : ""}RT {row.rt} · <span className="mono">{formatM3(row.pemakaian)}</span>
               </div>
             </div>
             <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-              <b className="mono" style={{ fontSize: 14, color: "var(--color-txt)" }}>
+              <b className="mono" style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt)" }}>
                 {row.total > 0 ? formatRp(row.total) : <span style={{ color: "var(--color-txt3)" }}>—</span>}
               </b>
               {tampil ? (
@@ -51,7 +51,7 @@ export default function RekapTable({
       {/* Total */}
       <div className="rk-row" style={{ background: "var(--color-bg)", alignItems: "flex-start" }}>
         <div className="flex-min">
-          <b style={{ fontSize: 13, color: "var(--color-txt2)" }}>Total ({rows.length} pelanggan)</b>
+          <b style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>Total ({rows.length} pelanggan)</b>
           <div className="label-sm mono" style={{ marginTop: 2 }}>{formatM3(totalM3)}</div>
           <div className="label-sm" style={{ marginTop: 4, lineHeight: 1.5 }}>
             <span style={{ color: "var(--color-ok-text)", fontWeight: 700 }}>{jumlahLunas} Lunas</span>
@@ -63,7 +63,7 @@ export default function RekapTable({
           </div>
         </div>
         <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <b className="mono" style={{ fontSize: 15, color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
+          <b className="mono" style={{ fontSize: "var(--fs-md)", color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
           <div className="label-sm mono">/ {formatRp(totalTagihan)}</div>
         </div>
       </div>

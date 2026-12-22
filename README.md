@@ -7,7 +7,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 
 ## Versi Terkini
 
-**v1.9.0** — Desember 2026
+**v1.10.0** — Desember 2026
 
 ---
 
@@ -65,7 +65,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 | **Ditagih** | Oranye | Sudah dientry, belum bayar |
 | **Menunggak** | Merah | Belum bayar dan sudah lewat batas aman bulan ini (baik sudah dientry maupun belum) |
 
-**Periode tagihan (sejak v1.8.0)** — periode tagihan mulai tanggal 20; batas Menunggak tetap dinamis (hari terakhir bulan − 1), jadi untuk bulan 30 hari periode = tgl 20–28 dan Menunggak mulai tgl 29. Satu fungsi (`getStatusTampil` di `src/lib/helpers.ts`) menentukan label di semua halaman. Pelanggan aktif yang belum punya dokumen tagihan untuk suatu bulan tampil sebagai:
+**Periode tagihan (sejak v1.8.0)** — periode tagihan mulai tanggal 25 (sejak v1.10.0; sebelumnya 20); batas Menunggak tetap dinamis (hari terakhir bulan − 1), jadi untuk bulan 30 hari periode = tgl 25–28 dan Menunggak mulai tgl 29. Satu fungsi (`getStatusTampil` di `src/lib/helpers.ts`) menentukan label di semua halaman. Pelanggan aktif yang belum punya dokumen tagihan untuk suatu bulan tampil sebagai:
 
 | Kondisi (tanpa dokumen tagihan) | Label | Nominal |
 |---|---|---|
@@ -73,7 +73,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 | Dalam periode tagihan | **Perlu Dientry** (amber) | Rp 0 |
 | Lewat batas | **Menunggak** + penanda Perlu Dientry | Rp 0 |
 
-Pembayaran lebih awal (sebelum tanggal 20) tetap boleh dicatat kapan pun.
+Pembayaran lebih awal (sebelum tanggal 25) tetap boleh dicatat kapan pun.
 
 ### Export Rekap
 - **3 cakupan**: Bulan Ini (bulan yang sedang dibuka di menu Rekap), Tahunan (dropdown hanya menampilkan tahun yang benar-benar punya data tagihan — dideteksi otomatis), Keseluruhan (3 tahun terakhir dari sekarang, lihat `EXPORT_KESELURUHAN_TAHUN_TERAKHIR` di `constants.ts`)
@@ -134,6 +134,26 @@ src/
 ├── store/                 # Zustand store
 └── types/                 # TypeScript types
 ```
+
+---
+
+## Panduan Tampilan
+
+Semua nilai ada di bagian `:root` / `.dark` pada `src/app/globals.css`. Pakai tokennya, jangan menulis angka atau warna langsung.
+
+| Token | Ukuran | Dipakai untuk |
+|---|---|---|
+| `--fs-2xl` | 28 | Angka utama di kartu ringkasan |
+| `--fs-xl` | 22 | Judul halaman, angka penting |
+| `--fs-lg` | 18 | Judul kartu atau dialog |
+| `--fs-md` | 16 | Isi, nama, tombol, kolom isian |
+| `--fs-sm` | 14 | Keterangan |
+| `--fs-xs` | 13 | Pill status, label navigasi (terkecil) |
+
+- Warna teks: `--color-txt` (utama), `--color-txt2` (pendukung), `--color-txt3` (keterangan kecil).
+- Status: `--color-lunas`, `--color-tunggakan`, `--color-belum`, dengan latar `--tint-*`.
+- Jarak kelipatan 4 (`--space-*`); kartu `--radius`, tombol dan kolom `--radius-sm`; area sentuh minimal `--tap` (48px).
+- Ikon aplikasi: `public/icons/` dan `src/app/favicon.ico`. Varian `maskable` berlatar penuh (dipotong oleh Android), `apple-touch-icon` persegi (dibulatkan oleh iOS), selain itu bersudut bulat.
 
 ---
 
@@ -201,6 +221,7 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 | Versi | Tanggal | Ringkasan |
 |---|---|---|
+| **1.10.0** | Des 2026 | Keterbacaan dan konsistensi tampilan — **skema data dan `firestore.rules` tidak berubah**. Periode tagihan mulai **tanggal 25** (sebelumnya 20). Teks: satu jenis huruf, 6 ukuran (terkecil 13), warna teks berkontras ≥ 4,5:1 di tema terang dan gelap. Tombol dan kolom minimal 48px, jarak tepi 16px. Tema gelap juga berlaku di login dan layar offline. Ikon di app, tab browser, dan setelah diinstal berasal dari satu gambar. Tambah pelanggan lewat tombol melayang (FAB); tombol tengah diberi label Entry. Sapaan pindah ke bawah nama menu dan organisasi, dan berganti-ganti menurut jam, hari, hari nasional, peran, periode tagihan, dan koneksi (`src/lib/sapaan.ts`). |
 | **1.9.0** | Des 2026 | **`firestore.rules` berubah dan harus diterbitkan.** Tagihan ganda dan negatif ditolak di server; penagih sama dengan admin untuk urusan tagihan (catat, tandai lunas, koreksi, hapus); log mencatat akun dan peran sebenarnya; gembok aplikasi ditegakkan server dan tercatat di log. Penagih bisa Catat Tagihan dan Tandai Lunas di Entry, Tagihan, dan Tunggakan. Meter awal otomatis dari pencatatan terakhir. Struk PDF/WA merinci semua blok dan iuran rata dengan benar. Rekap tetap menghitung pembayaran pelanggan yang kemudian nonaktif/pindah. Tunggakan tidak lagi memuat bulan yang belum lewat batas. Reaktivasi: masa nonaktif tidak ditagih, tunggakan lama tetap. Pengaturan gagal dimuat tidak lagi diganti tarif bawaan. Restore melewati tagihan ganda dan tidak mengubah status gembok. Next.js 16.4.3 → 16.5.3. |
 | **1.8.2** | Okt 2026 | Penyempurnaan akhir sebelum deploy — **skema Firestore, query, dan aturan akses TIDAK berubah** (`firestore.rules` tidak perlu dideploy ulang). **Next.js 16.3.1 → 16.4.3** (satu-satunya pustaka yang berubah). **Impor backup**: tanggal pelanggan (`tanggalTerdaftar`, `tanggalPendaftaranPertama`, `tanggalNonaktif`) kini dikembalikan menjadi Timestamp (dulu tertinggal sebagai teks sehingga terbaca kosong); log aktivitas yang sudah ada di database dilewati (log bersifat append-only di rules, menimpanya ditolak dan menggagalkan impor); tanggal rusak dibiarkan apa adanya. **Grafik**: tombol "Tampilkan semua" untuk menampilkan angka di semua titik/batang (selaras prototipe). Dua berkas PDF rekap berisi data pelanggan dihapus dari repo. |
 | **1.8.1** | Okt 2026 | Perbaikan akhir penyempurnaan v1.8.0 — **skema Firestore, query, aturan akses, dan pustaka TIDAK berubah**. **Impor backup tangguh**: koleksi opsional yang hilang dianggap kosong, bentuk berkas divalidasi SEBELUM penulisan apa pun (tidak ada impor sebagian), `settings` dibuat bila dokumen belum ada, pesan gagal menyebut impor aman diulang. **Log tidak lagi menahan aksi**: 13 titik log memakai pencatat aman tanpa menunggu; Keluar menulis log paling lama 1,5 detik lalu keluar apa pun nasib log; “Tandai Semua Lunas” tidak berhenti karena log. **Login**: tautan “Lupakan akun ini” (konfirmasi di kartu, hanya dua kunci dihapus, form langsung kosong); **satu alur Keluar** di Header dan Pengaturan dengan pilihan melupakan akun tersimpan; **tanpa kilatan** di ponsel lambat (penahan berukuran kartu sampai akun tersimpan terbaca, tak ada input yang bisa diketik sebelum JS aktif). Pengaturan **Mode Tunggakan dihapus** (tak pernah dibaca logika mana pun; entri Log lama tetap tampil dan tidak ditawarkan di filter). **Istilah status seragam** di PDF struk, teks WA, PDF Rekap, dan Excel (Lunas · Ditagih · Menunggak · Perlu Dientry · Belum Periode). 493 unit test lulus (326 pada v1.8.0) + 0 TS error + 0 ESLint + production build |

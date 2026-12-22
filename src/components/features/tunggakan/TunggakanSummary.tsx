@@ -18,8 +18,8 @@ export default function TunggakanSummary({
 }: TunggakanSummaryProps) {
   return (
     <div className="card hero-tunggak">
-      <div style={{ fontSize: 12, color: "rgba(255,255,255,.82)" }}>Total Nominal</div>
-      <div className="mono" style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-1px", margin: "4px 0 14px", lineHeight: 1.05 }}>
+      <div style={{ fontSize: "var(--fs-xs)", color: "#fff" }}>Total Nominal</div>
+      <div className="mono" style={{ fontSize: "var(--fs-2xl)", fontWeight: 700, letterSpacing: "-1px", margin: "4px 0 14px", lineHeight: 1.05 }}>
         {formatRp(totalNominal)}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

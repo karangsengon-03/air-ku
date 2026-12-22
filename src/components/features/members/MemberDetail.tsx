@@ -39,7 +39,7 @@ export default function MemberDetail({ member: m, riwayat, loading, onClose }: M
           <div className="row-10" style={{ alignItems: "center", padding: "2px 2px 14px" }}>
             <Avatar name={m.nama} size={48} />
             <div className="flex-min">
-              <div id="member-detail-title" style={{ fontWeight: 800, fontSize: 17, color: "var(--color-txt)", letterSpacing: "-0.3px" }}>{m.nama}</div>
+              <div id="member-detail-title" style={{ fontWeight: 800, fontSize: "var(--fs-lg)", color: "var(--color-txt)", letterSpacing: "-0.3px" }}>{m.nama}</div>
               <div className="label-sm" style={{ marginTop: 1 }}>
                 No. {m.nomorSambungan}{m.dusun ? ` · ${m.dusun}` : ""}{m.rt ? ` · RT ${m.rt}` : ""}
               </div>
@@ -51,13 +51,13 @@ export default function MemberDetail({ member: m, riwayat, loading, onClose }: M
           <div className="card card-pad" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <div className="label-sm">{m.status === "aktif" ? "Terdaftar sejak" : `${STATUS_LABEL[m.status]} sejak`}</div>
-              <div style={{ fontWeight: 800, fontSize: 15, marginTop: 3, color: "var(--color-txt)" }}>
+              <div style={{ fontWeight: 800, fontSize: "var(--fs-md)", marginTop: 3, color: "var(--color-txt)" }}>
                 {m.status === "aktif" ? formatTanggal(m.tanggalTerdaftar ?? m.createdAt) : formatTanggal(m.tanggalNonaktif)}
               </div>
             </div>
             <div>
               <div className="label-sm">Meter awal pertama</div>
-              <div className="mono" style={{ fontWeight: 800, fontSize: 15, marginTop: 3, color: "var(--color-txt)" }}>
+              <div className="mono" style={{ fontWeight: 800, fontSize: "var(--fs-md)", marginTop: 3, color: "var(--color-txt)" }}>
                 {m.meterAwalPertama} m³
               </div>
             </div>
@@ -80,7 +80,7 @@ export default function MemberDetail({ member: m, riwayat, loading, onClose }: M
             </div>
           )}
 
-          <div style={{ fontWeight: 800, fontSize: 14, margin: "18px 2px 10px", color: "var(--color-txt)" }}>Riwayat Tagihan</div>
+          <div style={{ fontWeight: 800, fontSize: "var(--fs-sm)", margin: "18px 2px 10px", color: "var(--color-txt)" }}>Riwayat Tagihan</div>
 
           {loading ? (
             <div className="label-sm" style={{ textAlign: "center", padding: 24 }}>Memuat…</div>
@@ -95,7 +95,7 @@ export default function MemberDetail({ member: m, riwayat, loading, onClose }: M
               {baris.map((r) => (
                 <div key={r.kunci} className="list-row" style={{ cursor: "default" }}>
                   <div className="flex-min">
-                    <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)" }}>
+                    <div style={{ fontWeight: 700, fontSize: "var(--fs-sm)", color: "var(--color-txt)" }}>
                       {BULAN_LABEL[r.bulan]} {r.tahun}
                     </div>
                     <div className="label-sm mono" style={{ marginTop: 2 }}>

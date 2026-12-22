@@ -108,7 +108,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Toaster
           position="top-center"
           toastOptions={{
-            style: { fontSize: 13, fontWeight: 500 },
+            style: { fontSize: "var(--fs-sm)", fontWeight: 500 },
             duration: 3500,
           }}
         />

@@ -301,7 +301,7 @@ export default function EntryView() {
       {modeIsLocked ? (
         <Banner tone="info" icon={entryMode === "quickpay" ? Zap : Gauge}>
           Mode Global: <strong>{entryMode === "quickpay" ? "Iuran Rata" : "Meter Air"}</strong>{" "}
-          <span style={{ opacity: 0.75 }}>(diatur di Pengaturan)</span>
+          <span>(diatur di Pengaturan)</span>
         </Banner>
       ) : (
         <Segmented
@@ -347,7 +347,7 @@ export default function EntryView() {
             <div className="row-10" style={{ alignItems: "center" }}>
               <Avatar name={selectedMember.nama} size={44} />
               <div className="flex-min">
-                <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div style={{ fontWeight: 700, fontSize: "var(--fs-md)", color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {selectedMember.nama}
                 </div>
                 <div className="label-sm" style={{ marginTop: 1 }}>
@@ -422,7 +422,7 @@ export default function EntryView() {
               {statusIsLocked ? (
                 <Banner tone="info">
                   {modePembayaran === "global_lunas" ? "Mode Global: semua entry langsung Lunas" : "Mode Global: semua entry dicatat sebagai Ditagih"}{" "}
-                  <span style={{ opacity: 0.75 }}>(ubah di Pengaturan)</span>
+                  <span>(ubah di Pengaturan)</span>
                 </Banner>
               ) : (
                 <div className="fld">

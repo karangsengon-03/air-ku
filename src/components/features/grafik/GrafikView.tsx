@@ -101,7 +101,7 @@ export default function GrafikView() {
     return (
       <div className="flex flex-col items-center gap-3 py-16">
         <div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--color-primary)" }} />
-        <p style={{ color: "var(--color-txt3)", fontSize: 13 }}>Memuat data grafik…</p>
+        <p style={{ color: "var(--color-txt3)", fontSize: "var(--fs-sm)" }}>Memuat data grafik…</p>
       </div>
     );
   }
@@ -109,8 +109,8 @@ export default function GrafikView() {
   if (isError || !data) {
     return (
       <div className="flex flex-col items-center gap-3 py-16">
-        <BarChart2 size={36} style={{ color: "var(--color-txt3)" }} />
-        <p style={{ color: "var(--color-belum)", fontSize: 13 }}>Gagal memuat data grafik.</p>
+        <BarChart2 size={36} style={{ color: "var(--color-txt2)" }} />
+        <p style={{ color: "var(--color-belum)", fontSize: "var(--fs-sm)" }}>Gagal memuat data grafik.</p>
         <button type="button" className="btn-secondary btn-sm" style={{ width: "auto" }} onClick={() => refetch()}>Coba Lagi</button>
       </div>
     );
@@ -146,11 +146,11 @@ export default function GrafikView() {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="card card-pad">
               <div className="label-sm">Terkumpul {selectedTahun}</div>
-              <b className="mono" style={{ display: "block", fontSize: 16, marginTop: 4, color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
+              <b className="mono" style={{ display: "block", fontSize: "var(--fs-md)", marginTop: 4, color: "var(--color-primary-text)" }}>{formatRp(totalTerkumpul)}</b>
             </div>
             <div className="card card-pad">
               <div className="label-sm">Bersih {selectedTahun}</div>
-              <b className="mono" style={{ display: "block", fontSize: 16, marginTop: 4, color: totalBersih >= 0 ? "var(--color-ok-text)" : "var(--color-belum)" }}>{formatRp(totalBersih)}</b>
+              <b className="mono" style={{ display: "block", fontSize: "var(--fs-md)", marginTop: 4, color: totalBersih >= 0 ? "var(--color-ok-text)" : "var(--color-belum)" }}>{formatRp(totalBersih)}</b>
             </div>
           </div>
 
@@ -160,13 +160,13 @@ export default function GrafikView() {
             <ResponsiveContainer width="100%" height={200}>
               <LineChart data={bulanData} margin={{ top: semuaM3 ? 18 : 4, right: semuaM3 ? 18 : 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt3)" }} />
-                <YAxis tick={{ fontSize: 12, fill: "var(--color-txt3)" }} tickFormatter={(v) => `${v}m³`} width={42} />
+                <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt2)" }} />
+                <YAxis tick={{ fontSize: 13, fill: "var(--color-txt2)" }} tickFormatter={(v) => `${v}m³`} width={42} />
                 <Tooltip content={<TooltipM3 />} />
                 <Line
                   type="monotone" dataKey="m3" name="Pemakaian" stroke={CHART_BLUE} strokeWidth={2.5}
                   dot={{ r: 3, fill: CHART_BLUE }} activeDot={{ r: 5 }}
-                  label={semuaM3 ? { position: "top", fontSize: 10, fontWeight: 700, fill: CHART_BLUE } : false}
+                  label={semuaM3 ? { position: "top", fontSize: 11, fontWeight: 700, fill: CHART_BLUE } : false}
                   isAnimationActive={!semuaM3}
                 />
               </LineChart>
@@ -180,17 +180,18 @@ export default function GrafikView() {
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={bulanData} margin={{ top: semuaRp ? 18 : 4, right: semuaRp ? 14 : 8, bottom: 0, left: 0 }} barSize={14}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt3)" }} />
+                <XAxis dataKey="bulan" tick={{ fontSize: 13, fill: "var(--color-txt2)" }} />
                 <YAxis
-                  tick={{ fontSize: 12, fill: "var(--color-txt3)" }}
+                  tick={{ fontSize: 13, fill: "var(--color-txt2)" }}
                   tickFormatter={(v) => v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}jt` : v >= 1000 ? `${(v / 1000).toFixed(0)}rb` : String(v)}
                   width={46}
                 />
                 <Tooltip content={<TooltipRp />} />
-                <Legend wrapperStyle={{ fontSize: 13, paddingTop: 8 }} iconType="circle" iconSize={8} />
+                <Legend wrapperStyle={{ fontSize: 14, paddingTop: 8 }} iconType="circle" iconSize={10}
+                  formatter={(v) => <span style={{ color: "var(--color-txt2)" }}>{v}</span>} />
                 <Bar
                   dataKey="pendapatan" name="Terkumpul" fill={CHART_BLUE} radius={[3, 3, 0, 0]}
-                  label={semuaRp ? { position: "top", fontSize: 9, fontWeight: 700, fill: CHART_BLUE, formatter: (v: unknown) => formatAngkaSingkat(Number(v)) } : false}
+                  label={semuaRp ? { position: "top", fontSize: 11, fontWeight: 700, fill: CHART_BLUE, formatter: (v: unknown) => formatAngkaSingkat(Number(v)) } : false}
                   isAnimationActive={!semuaRp}
                 />
                 {bulanData.some((d) => d.operasional > 0) && (
@@ -208,7 +209,7 @@ export default function GrafikView() {
               <ResponsiveContainer width="100%" height={Math.max(160, dusunData.length * 44)}>
                 <BarChart data={dusunData} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 8 }} barSize={18}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 12, fill: "var(--color-txt3)" }} tickFormatter={(v) => `${v}m³`} />
+                  <XAxis type="number" tick={{ fontSize: 13, fill: "var(--color-txt2)" }} tickFormatter={(v) => `${v}m³`} />
                   <YAxis dataKey="dusun" type="category" tick={{ fontSize: 13, fill: "var(--color-txt2)" }} width={80} />
                   <Tooltip content={<TooltipM3 />} />
                   <Bar dataKey="m3" name="Pemakaian" fill={CHART_BLUE_LIGHT} radius={[0, 3, 3, 0]} />

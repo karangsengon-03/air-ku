@@ -7,7 +7,8 @@
 import { hariIniLokal } from "@/lib/helpers";
 import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect, useRef } from "react";
-import { UserCog, Download, Upload, LogOut, Hash, Droplets } from "lucide-react";
+import { UserCog, Download, Upload, LogOut, Hash } from "lucide-react";
+import Image from "next/image";
 import { useAppStore } from "@/store/useAppStore";
 import { getRoles, exportBackup, importBackup, BackupData, updateSettings } from "@/lib/db";
 import { formatTanggal, formatNomorSambungan } from "@/lib/helpers";
@@ -40,7 +41,7 @@ export function AccountsSection() {
   return (
     <SettingsSection title="Akun pengguna">
       {loading ? (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)" }}>Memuat...</p>
+        <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>Memuat...</p>
       ) : accounts.length === 0 ? (
         <div className="card">
           <EmptyState icon={<UserCog size={24} aria-hidden="true" />} title="Belum ada akun terdaftar." />
@@ -150,7 +151,7 @@ export function BackupSection({ showConfirm }: {
       <Banner tone="warn">Import backup akan menimpa data yang memiliki ID sama.</Banner>
       <div className="card card-pad col-12">
         <span className="set-txt">
-          <b style={{ fontSize: 15 }}>Cadangkan data</b>
+          <b style={{ fontSize: "var(--fs-md)" }}>Cadangkan data</b>
           <small>Simpan pelanggan, tagihan, operasional, riwayat tarif, log aktivitas, dan pengaturan sebagai satu berkas JSON.</small>
         </span>
         <button className="btn-primary" onClick={handleExport} disabled={exportLoading}>
@@ -160,7 +161,7 @@ export function BackupSection({ showConfirm }: {
       </div>
       <div className="card card-pad col-12">
         <span className="set-txt">
-          <b style={{ fontSize: 15 }}>Pulihkan data</b>
+          <b style={{ fontSize: "var(--fs-md)" }}>Pulihkan data</b>
           <small>Pilih berkas backup (.json) untuk memulihkan data.</small>
         </span>
         <button className="btn-secondary" onClick={() => fileRef.current?.click()} disabled={importLoading}>
@@ -169,7 +170,7 @@ export function BackupSection({ showConfirm }: {
         </button>
         <input ref={fileRef} type="file" accept=".json" style={{ display: "none" }} onChange={handleImport} aria-label="Pilih berkas backup" />
       </div>
-      <p style={{ margin: 0, padding: "0 4px", fontSize: 13, color: "var(--color-txt2)" }}>
+      <p style={{ margin: 0, padding: "0 4px", fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>
         File backup tersimpan sebagai JSON. Simpan di tempat aman.
       </p>
     </SettingsSection>
@@ -182,9 +183,9 @@ export function InfoAppSection() {
   return (
     <SettingsSection title="Tentang aplikasi">
       <div className="card" style={{ padding: "24px 20px", textAlign: "center" }}>
-        <span className="set-appmark"><Droplets size={30} aria-hidden="true" /></span>
-        <b style={{ display: "block", fontSize: 18, color: "var(--color-txt)" }}>{APP_NAME}</b>
-        <small style={{ fontSize: 13, color: "var(--color-txt2)" }}>Versi {APP_VERSION}</small>
+        <Image className="set-appmark" src="/icons/icon-192.png" alt="" width={72} height={72} />
+        <b style={{ display: "block", fontSize: "var(--fs-lg)", color: "var(--color-txt)" }}>{APP_NAME}</b>
+        <small style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>Versi {APP_VERSION}</small>
       </div>
       <div className="card">
         {[
@@ -282,7 +283,7 @@ export function AlokasiNomorSection({ showConfirm }: { showConfirm: (title: stri
                 onChange={(e) => setInputAkhir(e.target.value)}
                 placeholder={`Min: ${nomorAktifTerbesar}`}
               />
-              <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)", lineHeight: 1.5 }}>
+              <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--color-txt2)", lineHeight: 1.5 }}>
                 Nomor terbesar yang sudah terpakai: <span className="mono" style={{ fontWeight: 700 }}>
                   {nomorAktifTerbesar > 0 ? formatNomorSambungan(nomorAktifTerbesar, parseInt(inputAkhir) || nomorAkhirCurrent) : "—"}
                 </span>. Nilai minimal harus ≥ {nomorAktifTerbesar || 1}.
@@ -300,7 +301,7 @@ export function AlokasiNomorSection({ showConfirm }: { showConfirm: (title: stri
         </>
       ) : (
         <>
-          <p style={{ margin: 0, padding: "0 4px", fontSize: 13, color: "var(--color-txt2)", lineHeight: 1.5 }}>
+          <p style={{ margin: 0, padding: "0 4px", fontSize: "var(--fs-sm)", color: "var(--color-txt2)", lineHeight: 1.5 }}>
             Menentukan format penomoran (contoh: 100 → 001–100) dan batas atas alokasi nomor sambungan.
           </p>
           <button className="btn-secondary" onClick={() => setEditing(true)}>

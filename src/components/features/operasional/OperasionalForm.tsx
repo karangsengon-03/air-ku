@@ -112,7 +112,7 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
                 <div style={{ position: "relative" }}>
                   <span style={{
                     position: "absolute", left: 16, top: "50%", transform: "translateY(-50%)",
-                    fontWeight: 700, color: "var(--color-txt3)", fontSize: 14,
+                    fontWeight: 700, color: "var(--color-txt3)", fontSize: "var(--fs-sm)",
                   }}>Rp</span>
                   <input
                     id="ops-nominal"

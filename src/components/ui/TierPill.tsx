@@ -16,10 +16,10 @@ const TIER_COLOR: Record<TierPillTier, string> = {
   netral: "var(--color-txt2)",
 };
 const TIER_BG: Record<TierPillTier, string> = {
-  lunas: "rgba(18,185,129,.14)",
-  ditagih: "rgba(245,158,11,.14)",
-  menunggak: "rgba(240,80,110,.13)",
-  netral: "rgba(100,116,139,.15)",
+  lunas: "var(--tint-ok)",
+  ditagih: "var(--tint-warn)",
+  menunggak: "var(--tint-danger)",
+  netral: "var(--tint-slate)",
 };
 const NETRAL_LABEL = "Belum Periode";
 
@@ -29,7 +29,7 @@ export default function TierPill({ tier, label }: { tier: TierPillTier; label?: 
   return (
     <span style={{
       display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", flexShrink: 0,
-      borderRadius: 20, padding: "4px 10px", fontSize: 13, fontWeight: 700,
+      borderRadius: "var(--radius-pill)", padding: "4px 10px", fontSize: "var(--fs-sm)", fontWeight: 700,
       background: TIER_BG[tier], color: TIER_COLOR[tier],
     }}>
       <span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor" }} />

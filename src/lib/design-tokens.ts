@@ -12,16 +12,16 @@
 
 export const colors = {
   primary:    '#0B4FA3',   // Biru utama (sebelumnya #0369A1)
-  accent:     '#1A7FE0',   // Biru terang (sebelumnya #0284C7)
-  lunas:      '#12B981',   // Hijau - status lunas (sebelumnya #15803D)
-  belum:      '#F0506E',   // Merah - status belum bayar (sebelumnya #B91C1C)
-  tunggakan:  '#F59E0B',   // Oranye - tunggakan (sebelumnya #92400E)
+  accent:     '#0B66C3',   // Biru terang (sebelumnya #0284C7)
+  lunas:      '#046C4E',   // Hijau - status lunas (sebelumnya #15803D)
+  belum:      '#BE123C',   // Merah - status belum bayar (sebelumnya #B91C1C)
+  tunggakan:  '#92400E',   // Oranye - tunggakan (sebelumnya #92400E)
   bg:         '#EDF3FB',   // Background halaman (sebelumnya #F8FAFC)
   card:       '#FFFFFF',   // Background card
-  border:     '#E4EBF5',   // Border (sebelumnya #E2E8F0)
+  border:     '#D3DEEF',   // Border (sebelumnya #E2E8F0)
   txt:        '#081A3A',   // Teks utama (sebelumnya #111827)
-  txt2:       '#586B8A',   // Teks sekunder (sebelumnya #374151)
-  txt3:       '#94A3BC',   // Teks tersier/placeholder (sebelumnya #6B7280)
+  txt2:       '#2F405C',   // Teks sekunder (sebelumnya #374151)
+  txt3:       '#465672',   // Teks tersier/placeholder (sebelumnya #6B7280)
   shadow:     'rgba(8,26,58,0.06)',
 } as const satisfies Record<string, string>;
 

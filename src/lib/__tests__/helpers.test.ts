@@ -766,33 +766,33 @@ describe("buildRekapRows", () => {
 // ─── Periode Tagihan v1.8.0 (SPEC §4, uji T1–T3) ─────────────────────────────
 
 // T1 — getFasePeriodeTagihan: tabel kasus. Batas Menunggak dinamis (hari terakhir bulan − 1):
-// Sep (30 hari) → periode 20–28, menunggak 29 · Okt (31 hari) → 20–29, menunggak 30 ·
-// Feb 2027 (28 hari) → 20–26, menunggak 27 · Feb 2028 (29 hari) → 20–27, menunggak 28.
+// Sep (30 hari) → periode 25–28, menunggak 29 · Okt (31 hari) → 25–29, menunggak 30 ·
+// Feb 2027 (28 hari) → 25–26, menunggak 27 · Feb 2028 (29 hari) → 25–27, menunggak 28.
 describe("getFasePeriodeTagihan (T1)", () => {
-  it("konstanta mulai periode tagihan = 20", () => {
-    expect(TANGGAL_MULAI_PERIODE_TAGIHAN).toBe(20);
+  it("konstanta mulai periode tagihan = 25", () => {
+    expect(TANGGAL_MULAI_PERIODE_TAGIHAN).toBe(25);
   });
 
   // [deskripsi, bulan, tahun, hariIni, fase yang diharapkan] — bulan tagihan = bulan hari ini
   const bulanSama: Array<[string, number, number, number, FasePeriode]> = [
     ["Sep 2026 tgl 1", 9, 2026, 1, "belum-periode"],
-    ["Sep 2026 tgl 19", 9, 2026, 19, "belum-periode"],
-    ["Sep 2026 tgl 20", 9, 2026, 20, "periode"],
+    ["Sep 2026 tgl 24", 9, 2026, 24, "belum-periode"],
+    ["Sep 2026 tgl 25", 9, 2026, 25, "periode"],
     ["Sep 2026 tgl 28", 9, 2026, 28, "periode"],
     ["Sep 2026 tgl 29", 9, 2026, 29, "lewat-batas"],
     ["Sep 2026 tgl 30", 9, 2026, 30, "lewat-batas"],
-    ["Okt 2026 tgl 19", 10, 2026, 19, "belum-periode"],
-    ["Okt 2026 tgl 20", 10, 2026, 20, "periode"],
+    ["Okt 2026 tgl 24", 10, 2026, 24, "belum-periode"],
+    ["Okt 2026 tgl 25", 10, 2026, 25, "periode"],
     ["Okt 2026 tgl 29", 10, 2026, 29, "periode"],
     ["Okt 2026 tgl 30", 10, 2026, 30, "lewat-batas"],
     ["Okt 2026 tgl 31", 10, 2026, 31, "lewat-batas"],
-    ["Feb 2027 tgl 19", 2, 2027, 19, "belum-periode"],
-    ["Feb 2027 tgl 20", 2, 2027, 20, "periode"],
+    ["Feb 2027 tgl 24", 2, 2027, 24, "belum-periode"],
+    ["Feb 2027 tgl 25", 2, 2027, 25, "periode"],
     ["Feb 2027 tgl 26", 2, 2027, 26, "periode"],
     ["Feb 2027 tgl 27", 2, 2027, 27, "lewat-batas"],
     ["Feb 2027 tgl 28", 2, 2027, 28, "lewat-batas"],
-    ["Feb 2028 (kabisat) tgl 19", 2, 2028, 19, "belum-periode"],
-    ["Feb 2028 (kabisat) tgl 20", 2, 2028, 20, "periode"],
+    ["Feb 2028 (kabisat) tgl 24", 2, 2028, 24, "belum-periode"],
+    ["Feb 2028 (kabisat) tgl 25", 2, 2028, 25, "periode"],
     ["Feb 2028 (kabisat) tgl 27", 2, 2028, 27, "periode"],
     ["Feb 2028 (kabisat) tgl 28", 2, 2028, 28, "lewat-batas"],
     ["Feb 2028 (kabisat) tgl 29", 2, 2028, 29, "lewat-batas"],
@@ -819,18 +819,18 @@ describe("getFasePeriodeTagihan (T1)", () => {
 
   describe("tanpa argumen hariIni → memakai tanggal sistem", () => {
     afterEach(() => { vi.useRealTimers(); });
-    it("tgl 19 → belum-periode, tgl 20 → periode, tgl 29 → lewat-batas (Sep 2026)", () => {
+    it("tgl 24 → belum-periode, tgl 25 → periode, tgl 29 → lewat-batas (Sep 2026)", () => {
       vi.useFakeTimers();
-      vi.setSystemTime(new Date(2026, 8, 19, 12, 0, 0));
+      vi.setSystemTime(new Date(2026, 8, 24, 12, 0, 0));
       expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("belum-periode");
-      vi.setSystemTime(new Date(2026, 8, 20, 12, 0, 0));
+      vi.setSystemTime(new Date(2026, 8, 25, 12, 0, 0));
       expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("periode");
       vi.setSystemTime(new Date(2026, 8, 29, 12, 0, 0));
       expect(getFasePeriodeTagihan(9, 2026, 9, 2026)).toBe("lewat-batas");
     });
   });
 
-  it("untuk setiap bulan 2026–2028 urutan fase naik: 19 hari belum-periode, lalu periode, lalu lewat-batas", () => {
+  it("untuk setiap bulan 2026–2028 urutan fase naik: 24 hari belum-periode, lalu periode, lalu lewat-batas", () => {
     for (let tahun = 2026; tahun <= 2028; tahun++) {
       for (let bulan = 1; bulan <= 12; bulan++) {
         const jumlahHari = getJumlahHariDalamBulan(bulan, tahun);
@@ -847,7 +847,7 @@ describe("getFasePeriodeTagihan (T1)", () => {
         expect(hitung["belum-periode"]).toBe(TANGGAL_MULAI_PERIODE_TAGIHAN - 1);
         expect(hitung.periode).toBe(batas - TANGGAL_MULAI_PERIODE_TAGIHAN);
         expect(hitung["lewat-batas"]).toBe(jumlahHari - batas + 1);
-        expect(hitung.periode).toBeGreaterThan(0); // jendela periode tidak pernah kosong (Feb terpendek: 20–26)
+        expect(hitung.periode).toBeGreaterThan(0); // jendela periode tidak pernah kosong (Feb terpendek: 25–26)
       }
     }
   });

@@ -35,7 +35,7 @@ export default function TagihanView() {
   const { bulan: bulanSekarang, tahun: tahunSekarang } = getBulanTahunAktif();
 
   // Fase periode tagihan bulan yang sedang DILIHAT, dari sudut pandang hari ini (v1.8.0):
-  // belum-periode (tgl 1–19) · periode (mulai tgl 20) · lewat-batas (= Menunggak; bulan lampau selalu).
+  // belum-periode (sebelum TANGGAL_MULAI_PERIODE_TAGIHAN) · periode · lewat-batas (= Menunggak; bulan lampau selalu).
   // Sama seperti sebelumnya, pembanding "bulan aktif" adalah bulan SUNGGUHAN sekarang (fix v1.4.2).
   const fasePeriode = getFasePeriodeTagihan(activeBulan, activeTahun, bulanSekarang, tahunSekarang);
 
@@ -196,11 +196,11 @@ export default function TagihanView() {
           { label: "Menunggak", value: String(jumlahMenunggak), color: "var(--color-belum)" },
         ].map((s, i) => (
           <div key={s.label} style={{ padding: "0 14px", borderLeft: i > 0 ? "1px solid var(--color-border)" : "none" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--color-txt3)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-sm)", color: "var(--color-txt3)" }}>
               <span style={{ width: 8, height: 8, borderRadius: "50%", background: s.color, flexShrink: 0 }} />
               {s.label}
             </div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.5px", marginTop: 4, color: "var(--color-txt)" }}>
+            <div className="mono" style={{ fontSize: "var(--fs-xl)", fontWeight: 700, letterSpacing: "-0.5px", marginTop: 4, color: "var(--color-txt)" }}>
               {s.value}
             </div>
           </div>
@@ -209,7 +209,7 @@ export default function TagihanView() {
           <div style={{
             gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 6,
             margin: "12px 14px 0", paddingTop: 10, borderTop: "1px solid var(--color-border)",
-            fontSize: 13, color: "var(--color-txt3)",
+            fontSize: "var(--fs-sm)", color: "var(--color-txt3)",
           }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--color-tunggakan)", flexShrink: 0 }} />
             Perlu Dientry

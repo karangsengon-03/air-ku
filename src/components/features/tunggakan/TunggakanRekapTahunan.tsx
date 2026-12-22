@@ -73,18 +73,18 @@ export default function TunggakanRekapTahunan({ list }: { list: Tagihan[] }) {
     <div className="card" aria-label="Rekap tunggakan per tahun">
       <div className="row-10" style={{ alignItems: "center", padding: "14px 16px 10px" }}>
         <CalendarRange size={17} aria-hidden="true" style={{ color: "var(--color-primary-text)" }} />
-        <b style={{ fontSize: 14, fontWeight: 800, color: "var(--color-txt)" }}>Rekap Tunggakan per Tahun</b>
+        <b style={{ fontSize: "var(--fs-sm)", fontWeight: 800, color: "var(--color-txt)" }}>Rekap Tunggakan per Tahun</b>
       </div>
       {rekap.map((r) => (
         <div key={r.tahun} className="tg-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div className="flex-min">
-            <div style={{ fontWeight: 800, fontSize: 15, color: "var(--color-txt)" }}>{r.tahun}</div>
+            <div style={{ fontWeight: 800, fontSize: "var(--fs-md)", color: "var(--color-txt)" }}>{r.tahun}</div>
             <div className="label-sm" style={{ marginTop: 1 }}>
               {r.jumlahPelanggan} pelanggan · {r.jumlahBulan} bulan
               {r.jumlahBelumDientry > 0 && ` (${r.jumlahBelumDientry} Perlu Dientry)`}
             </div>
           </div>
-          <b className="mono" style={{ fontSize: 15, color: r.jumlahBelumDientry === r.jumlahBulan ? "var(--color-txt3)" : "var(--color-belum)", flexShrink: 0 }}>
+          <b className="mono" style={{ fontSize: "var(--fs-md)", color: r.jumlahBelumDientry === r.jumlahBulan ? "var(--color-txt3)" : "var(--color-belum)", flexShrink: 0 }}>
             {/* Nominal 0 tetap tampil "Rp 0" (D11, menggantikan "—"); redup bila seluruh bulan tanpa dokumen */}
             {formatRp(r.totalNominal)}
           </b>
@@ -92,8 +92,8 @@ export default function TunggakanRekapTahunan({ list }: { list: Tagihan[] }) {
       ))}
       {rekap.length > 1 && (
         <div className="tg-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "var(--color-bg)" }}>
-          <b style={{ fontSize: 13, color: "var(--color-txt2)" }}>Total semua tahun · {totalBulan} bulan</b>
-          <b className="mono" style={{ fontSize: 15, color: "var(--color-belum)" }}>{formatRp(totalNominal)}</b>
+          <b style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>Total semua tahun · {totalBulan} bulan</b>
+          <b className="mono" style={{ fontSize: "var(--fs-md)", color: "var(--color-belum)" }}>{formatRp(totalNominal)}</b>
         </div>
       )}
     </div>

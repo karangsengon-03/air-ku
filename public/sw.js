@@ -1,4 +1,4 @@
-const CACHE_NAME = "airku-v4";
+const CACHE_NAME = "airku-v5";
 
 const PRECACHE_ASSETS = [
   "/",
