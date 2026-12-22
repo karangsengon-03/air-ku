@@ -119,7 +119,7 @@ describe("Entry · hapus (hapus_entry)", () => {
     await hapus();
     expect(h.deleteTagihan).toHaveBeenCalledWith("t2");
     expect(h.saveActivityLog).toHaveBeenCalledTimes(1);
-    expect(h.saveActivityLog).toHaveBeenCalledWith("hapus_entry", "Hapus entry: Siti Aminah — September 2026", "admin@airku.id", "admin");
+    expect(h.saveActivityLog).toHaveBeenCalledWith("hapus_entry", expect.stringMatching(/^Hapus entry: Siti Aminah — September 2026 \(Rp\s25\.000, belum bayar\)$/), "admin@airku.id", "admin");
     expect(h.toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Entry dihapus — status kembali /));
     expect(screen.getByRole("img", { name: "Langkah 1 dari 3" })).toBeInTheDocument();
   });

@@ -38,9 +38,8 @@ const STATUS_OPTIONS: SegOption<StatusEntry>[] = [
 
 export default function EntryView() {
   const { settings, activeBulan, activeTahun, userRole, showConfirm, members, tagihan, settingsLoaded, tagihanDimuat } = useAppStore();
-  const isAdmin = userRole?.role === "admin";
-  // Admin dan penagih sama-sama boleh mencatat tagihan dan menandai lunas; hapus tetap khusus admin.
-  const isStaff = isAdmin || userRole?.role === "penagih";
+  // Urusan tagihan (catat, tandai lunas, hapus) sama untuk admin dan penagih.
+  const isStaff = userRole?.role === "admin" || userRole?.role === "penagih";
   // Jangan simpan sebelum tarif dan daftar tagihan bulan ini benar-benar termuat.
   const dataBelumSiap = settingsLoaded === false || tagihanDimuat === false;
   const isLocked = settings.globalLock;
@@ -237,7 +236,7 @@ export default function EntryView() {
     userRole, showConfirm, isLocked, statusEntry, isStaff, dataBelumSiap, tagihan]);
 
   const handleHapus = useCallback(async (t: Tagihan) => {
-    if (!isAdmin || isLocked) return;
+    if (!isStaff || isLocked) return;
     // Setelah entry dihapus pelanggan kembali TANPA dokumen — labelnya mengikuti matriks status (fase sekarang).
     const { bulan: bulanKini, tahun: tahunKini } = getBulanTahunAktif();
     const sesudahHapus = getStatusTampil("belum", false, getFasePeriodeTagihan(activeBulan, activeTahun, bulanKini, tahunKini));
@@ -248,13 +247,14 @@ export default function EntryView() {
         try {
           await deleteTagihan(t.id!);
           void catatLogAman("hapus_entry",
-            `Hapus entry: ${t.memberNama} — ${bulanLabel}`,
+            // Nominal & status ikut dicatat: setelah dihapus, hanya log ini jejaknya.
+            `Hapus entry: ${t.memberNama} — ${bulanLabel} (${formatRp(t.total)}, ${t.status === "lunas" ? "Lunas" : "belum bayar"})`,
             userRole);
           toast.success(`Entry dihapus — status kembali ${statusSesudahHapus}`);
           setSudahAda(null); setStep(1); setSelectedMember(null); setSearch("");
         } catch { toast.error("Gagal menghapus"); }
       }, true);
-  }, [isAdmin, isLocked, showConfirm, bulanLabel, userRole, activeBulan, activeTahun]);
+  }, [isStaff, isLocked, showConfirm, bulanLabel, userRole, activeBulan, activeTahun]);
 
   const handleTandaiLunasEntry = useCallback(async (t: Tagihan) => {
     if (!isStaff || isLocked) return;
@@ -368,7 +368,6 @@ export default function EntryView() {
           {sudahAda ? (
             <EntryAlreadyPaid
               sudahAda={sudahAda}
-              isAdmin={isAdmin}
               isStaff={isStaff}
               menunggak={menunggakBulanIni}
               onHapus={handleHapus}

@@ -7,7 +7,6 @@ import { adalahIuranRata } from "@/lib/tagihan";
 
 interface EntryAlreadyPaidProps {
   sudahAda: Tagihan;
-  isAdmin: boolean;
   /** Admin atau penagih. */
   isStaff: boolean;
   /** Bulan tagihan ini sudah lewat batas bayar (tampilan saja). */
@@ -19,7 +18,6 @@ interface EntryAlreadyPaidProps {
 
 export default function EntryAlreadyPaid({
   sudahAda,
-  isAdmin,
   isStaff,
   menunggak,
   onHapus,
@@ -62,8 +60,8 @@ export default function EntryAlreadyPaid({
         </button>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: isAdmin ? "1fr 1fr" : "1fr", gap: 8 }}>
-        {isAdmin && (
+      <div style={{ display: "grid", gridTemplateColumns: isStaff ? "1fr 1fr" : "1fr", gap: 8 }}>
+        {isStaff && (
           <button className="btn-danger-outline btn-sm" onClick={() => onHapus(sudahAda)}>
             <Trash2 size={15} /> Hapus Entry
           </button>

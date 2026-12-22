@@ -62,6 +62,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/members/$(d.memberId));
     }
 
+    // Koreksi tagihan: pelanggan dan bulannya tetap (tidak bisa jadi ganda), angkanya tidak negatif.
+    function koreksiSah() {
+      return request.resource.data.memberId == resource.data.memberId
+        && request.resource.data.bulan == resource.data.bulan
+        && request.resource.data.tahun == resource.data.tahun
+        && angkaTidakNegatif(request.resource.data.total)
+        && angkaTidakNegatif(request.resource.data.get("meterAwal", 0))
+        && angkaTidakNegatif(request.resource.data.get("meterAkhir", 0))
+        && angkaTidakNegatif(request.resource.data.get("pemakaian", 0));
+    }
+
     // Menandai lunas: hanya status dan tanggal bayar yang berubah.
     function tandaiLunas() {
       return resource.data.status == "belum"
@@ -107,8 +118,8 @@ service cloud.firestore {
     // ─── /tagihan/{id} ────────────────────────────────────────────────────
     // Viewer boleh baca tagihan (transparan)
     // Viewer TIDAK bisa create/update/delete
-    // Admin dan penagih: boleh mencatat tagihan dan menandai lunas; keduanya tidak bisa membuat tagihan
-    // negatif atau ganda. Mengubah isi tagihan dan menghapus hanya admin.
+    // Admin dan penagih: sama-sama boleh mencatat, menandai lunas, mengoreksi, dan menghapus tagihan.
+    // Keduanya tidak bisa membuat tagihan negatif atau ganda. Pemulihan backup tetap khusus admin.
     match /tagihan/{id} {
       allow read: if isSignedIn() && getUserRole().role in ["admin", "penagih", "viewer"];
       // Cabang pemulihan backup (khusus admin) SENGAJA ditulis lebih dulu: tidak memanggil exists(),
@@ -118,14 +129,8 @@ service cloud.firestore {
               && request.resource.data.get("dipulihkan", false) == true
               && request.resource.data.get("total", -1) >= 0)
           || entryBaru(id, request.resource.data));
-      allow update: if isStaff() && tidakTerkunci()
-        && ((isAdmin()
-              && request.resource.data.memberId == resource.data.memberId
-              && request.resource.data.bulan == resource.data.bulan
-              && request.resource.data.tahun == resource.data.tahun
-              && request.resource.data.total >= 0)
-          || tandaiLunas());
-      allow delete: if isAdmin() && tidakTerkunci();
+      allow update: if isStaff() && tidakTerkunci() && (koreksiSah() || tandaiLunas());
+      allow delete: if isStaff() && tidakTerkunci();
     }
 
     // ─── /operasional/{id} ────────────────────────────────────────────────
