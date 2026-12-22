@@ -15,16 +15,22 @@ import {
   limit,
   writeBatch,
   serverTimestamp,
+  runTransaction,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { Tagihan, Member, ActivityLog } from "@/types";
 import { buildNomorTagihan, isMemberTerdaftarSaatPeriode, isMenunggak, getBulanTahunAktif } from "@/lib/helpers";
 import { YEARS } from "@/lib/constants";
+import {
+  buatIdTagihan, periksaTagihan, cariMeterTerakhir, nomorUrutBerikutnya, galatBerkode,
+  KODE_TAGIHAN_GANDA, KODE_TAGIHAN_TIDAK_SAH, type InfoMeter,
+} from "@/lib/tagihan";
 
 // ─── Members ─────────────────────────────────────────────────────────────────
 
 export function listenMembers(
-  callback: (members: Member[]) => void
+  callback: (members: Member[]) => void,
+  onError?: () => void
 ): () => void {
   const q = query(
     collection(db, "members"),
@@ -36,6 +42,9 @@ export function listenMembers(
       ...(d.data() as Omit<Member, "id">),
     }));
     callback(members);
+  }, (error) => {
+    console.error("listenMembers error:", error.code, error.message);
+    onError?.();
   });
 }
 
@@ -50,7 +59,8 @@ export async function getMemberById(id: string): Promise<Member | null> {
 export function listenTagihan(
   bulan: number,
   tahun: number,
-  callback: (tagihan: Tagihan[]) => void
+  callback: (tagihan: Tagihan[]) => void,
+  onError?: () => void
 ): () => void {
   // Tanpa orderBy — hindari kebutuhan composite index Firestore
   // Sort dilakukan di client side
@@ -69,38 +79,47 @@ export function listenTagihan(
     callback(list);
   }, (error) => {
     console.error("listenTagihan error:", error.code, error.message);
-    callback([]);
+    onError?.();
   });
 }
 
 export async function saveTagihan(
   data: Omit<Tagihan, "id" | "nomorTagihan" | "tanggalEntry">
 ): Promise<string> {
-  // hitung urutan untuk nomor tagihan di bulan+tahun ini
-  const q = query(
-    collection(db, "tagihan"),
-    where("bulan", "==", data.bulan),
-    where("tahun", "==", data.tahun)
-  );
-  const existing = await getDocs(q);
-  const urutan = existing.size + 1;
+  const galat = periksaTagihan(data);
+  if (galat) throw galatBerkode(KODE_TAGIHAN_TIDAK_SAH, galat);
 
+  const pesanGanda = `${data.memberNama} sudah punya tagihan untuk bulan ini. Entry tidak disimpan.`;
+  // Cek dulu termasuk data lama ber-ID acak; transaksi di bawah menutup celah dua perangkat bersamaan.
+  if (await cekTagihanSudahAda(data.memberId, data.bulan, data.tahun)) {
+    throw galatBerkode(KODE_TAGIHAN_GANDA, pesanGanda);
+  }
+
+  const bulanIni = await getDocs(
+    query(collection(db, "tagihan"), where("bulan", "==", data.bulan), where("tahun", "==", data.tahun))
+  );
   const nomorTagihan = buildNomorTagihan(
     data.tahun,
     data.bulan,
-    urutan,
+    nomorUrutBerikutnya(bulanIni.docs.map((d) => d.data().nomorTagihan as string | undefined)),
     data.memberNama
   );
 
   const docData: Omit<Tagihan, "id"> = {
     ...data,
+    // Pengentry = akun yang sedang login (dicocokkan oleh firestore.rules).
+    entryOleh: auth.currentUser?.email ?? data.entryOleh,
     nomorTagihan,
     tanggalEntry: serverTimestamp(),
     // Auto-set tanggalBayar: lunas = server timestamp, belum = null
     tanggalBayar: data.status === "lunas" ? serverTimestamp() : null,
   };
 
-  const ref = await addDoc(collection(db, "tagihan"), docData);
+  const ref = doc(db, "tagihan", buatIdTagihan(data.memberId, data.tahun, data.bulan));
+  await runTransaction(db, async (trx) => {
+    if ((await trx.get(ref)).exists()) throw galatBerkode(KODE_TAGIHAN_GANDA, pesanGanda);
+    trx.set(ref, docData);
+  });
   return ref.id;
 }
 
@@ -120,30 +139,13 @@ export async function deleteTagihan(id: string): Promise<void> {
 
 // ─── Meter Terakhir ──────────────────────────────────────────────────────────
 
+/** Pencatatan meter terakhir sebelum (bulan, tahun) — bulan iuran rata tidak dihitung sebagai pencatatan. */
 export async function getLastMeter(
   memberId: string,
   bulanSekarang: number,
   tahunSekarang: number
-): Promise<number | null> {
-  // cari bulan sebelumnya (handle overflow Jan → Des tahun sebelumnya)
-  let bulanCari = bulanSekarang - 1;
-  let tahunCari = tahunSekarang;
-  if (bulanCari === 0) {
-    bulanCari = 12;
-    tahunCari = tahunSekarang - 1;
-  }
-
-  const q = query(
-    collection(db, "tagihan"),
-    where("memberId", "==", memberId),
-    where("bulan", "==", bulanCari),
-    where("tahun", "==", tahunCari),
-    limit(1)
-  );
-
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  return (snap.docs[0].data() as Tagihan).meterAkhir;
+): Promise<InfoMeter | null> {
+  return cariMeterTerakhir(await getTagihanByMember(memberId), bulanSekarang, tahunSekarang);
 }
 
 // ─── Cek tagihan sudah ada ────────────────────────────────────────────────────
@@ -201,7 +203,8 @@ export async function saveActivityLog(
     action,
     detail,
     ts: serverTimestamp(),
-    user: userEmail,
+    // Email selalu dari akun yang sedang login; peran dari /roles. Keduanya diperiksa firestore.rules.
+    user: auth.currentUser?.email ?? userEmail,
     role: userRole,
   };
 
@@ -294,7 +297,8 @@ export async function getTagihanBelumBayarSebelumBulanIni(
     // member sudah dihapus, atau daftar members tidak di-pass), filter ini
     // dilewati sepenuhnya — tagihan tetap dianggap valid (tidak difilter).
     const member = memberMap.get(t.memberId);
-    if (member && !isMemberTerdaftarSaatPeriode(member, t.bulan, t.tahun)) {
+    // Dokumen nyata tidak disembunyikan oleh masa nonaktif (yang membatasi hanya bulan tanpa dokumen).
+    if (member && !isMemberTerdaftarSaatPeriode({ ...member, periodeNonaktif: undefined }, t.bulan, t.tahun)) {
       return false;
     }
 
@@ -307,7 +311,8 @@ export async function getTagihanBelumBayarSebelumBulanIni(
 export function listenOperasional(
   bulan: number,
   tahun: number,
-  callback: (list: import("@/types").Operasional[]) => void
+  callback: (list: import("@/types").Operasional[]) => void,
+  onError?: () => void
 ): () => void {
   // Tanpa orderBy untuk hindari composite index
   const q = query(
@@ -321,6 +326,9 @@ export function listenOperasional(
       ...(d.data() as Omit<import("@/types").Operasional, "id">),
     }));
     callback(list);
+  }, (error) => {
+    console.error("listenOperasional error:", error.code, error.message);
+    onError?.();
   });
 }
 
@@ -608,7 +616,8 @@ export async function pruneOldActivityLogs(): Promise<number> {
 
 export function listenActivityLog(
   callback: (logs: ActivityLog[]) => void,
-  maxEntries = 100
+  maxEntries = 100,
+  onError?: () => void
 ): () => void {
   const q = query(
     collection(db, "activityLog"),
@@ -621,6 +630,9 @@ export function listenActivityLog(
       ...(d.data() as Omit<ActivityLog, "id">),
     }));
     callback(logs);
+  }, (error) => {
+    console.error("listenActivityLog error:", error.code, error.message);
+    onError?.();
   });
 }
 
@@ -654,7 +666,14 @@ export async function saveHargaHistory(
 export async function updateSettings(
   data: Partial<import("@/types").AppSettings>
 ): Promise<void> {
-  await updateDoc(doc(db, "settings", "main"), data);
+  const ref = doc(db, "settings", "main");
+  try {
+    await updateDoc(ref, data);
+  } catch (err) {
+    // Proyek baru: dokumen pengaturan belum ada.
+    if ((err as { code?: string } | null)?.code !== "not-found") throw err;
+    await setDoc(ref, data);
+  }
 }
 
 // ─── Roles (daftar akun) ──────────────────────────────────────────────────────
@@ -691,20 +710,15 @@ export async function exportBackup(): Promise<BackupData> {
       getDoc(doc(db, "settings", "main")),
     ]);
 
+  // Timestamp → teks ISO, juga yang berada di dalam daftar/objek (mis. periodeNonaktif).
+  const keJson = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(keJson);
+    if (!v || typeof v !== "object") return v;
+    if ("seconds" in v) return new Date((v as { seconds: number }).seconds * 1000).toISOString();
+    return Object.fromEntries(Object.entries(v).map(([k, isi]) => [k, keJson(isi)]));
+  };
   const toArr = (snap: import("firebase/firestore").QuerySnapshot) =>
-    snap.docs.map((d) => {
-      const data = d.data();
-      // Convert Timestamps to ISO strings for JSON compatibility
-      const serialized: Record<string, unknown> = { id: d.id };
-      for (const [k, v] of Object.entries(data)) {
-        if (v && typeof v === "object" && "seconds" in v) {
-          serialized[k] = new Date((v as { seconds: number }).seconds * 1000).toISOString();
-        } else {
-          serialized[k] = v;
-        }
-      }
-      return serialized;
-    });
+    snap.docs.map((d) => ({ id: d.id, ...(keJson(d.data()) as Record<string, unknown>) }));
 
   return {
     version: process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0",
@@ -718,7 +732,17 @@ export async function exportBackup(): Promise<BackupData> {
   };
 }
 
-export async function importBackup(data: BackupData): Promise<void> {
+/** Tanggal tak terbaca dibiarkan apa adanya (Timestamp.fromDate(Invalid Date) menghasilkan Timestamp rusak). */
+function keTimestamp(v: string): unknown {
+  try {
+    const tgl = new Date(v);
+    return Number.isNaN(tgl.getTime()) ? v : Timestamp.fromDate(tgl);
+  } catch {
+    return v;
+  }
+}
+
+export async function importBackup(data: BackupData): Promise<{ tagihanDilewati: number }> {
   // v1.8.1 Tahap 5 (P1): validasi bentuk berkas SEBELUM menulis apa pun. `members` dan `tagihan` wajib ada;
   // `operasional`, `activityLog`, `hargaHistory` yang tidak ada (atau null) dianggap kosong. Berkas berbentuk
   // salah ditolak dengan galat ber-`code: "backup-tidak-valid"` dan 0 penulisan (tidak ada impor sebagian).
@@ -761,6 +785,32 @@ export async function importBackup(data: BackupData): Promise<void> {
     throw tolak(`pengaturan ("settings") harus berupa objek.`);
   }
 
+  // Tagihan yang tidak boleh dipulihkan: total negatif, atau pelanggan+bulan yang sama sudah ada dengan ID lain.
+  let tagihanDilewati = 0;
+  const daftarTagihan = collections.find((c) => c.name === "tagihan");
+  if (daftarTagihan && daftarTagihan.docs.length > 0) {
+    const kunci = (t: Record<string, unknown>) => `${t.memberId}|${t.tahun}|${t.bulan}`;
+    const terpakai = new Map<string, unknown>(); // pelanggan+bulan → ID dokumen
+    try {
+      const snap = await getDocs(collection(db, "tagihan"));
+      for (const x of snap.docs) {
+        const t = x.data?.() as Record<string, unknown> | undefined;
+        if (t?.memberId) terpakai.set(kunci(t), x.id);
+      }
+    } catch {
+      // Gagal membaca: tetap lanjut, pemeriksaan hanya di dalam berkas.
+    }
+    daftarTagihan.docs = daftarTagihan.docs.filter((item) => {
+      const t = item as Record<string, unknown>;
+      if (typeof t.total === "number" && t.total < 0) { tagihanDilewati++; return false; }
+      if (!t.memberId) return true;
+      const lama = terpakai.get(kunci(t));
+      if (lama !== undefined && lama !== t.id) { tagihanDilewati++; return false; }
+      terpakai.set(kunci(t), t.id);
+      return true;
+    });
+  }
+
   // Restore each collection with batched writes (max 500 per batch)
   for (const col of collections) {
     // v1.8.2: `activityLog` bersifat append-only di firestore.rules (update ditolak). `batch.set` pada dokumen yang
@@ -795,18 +845,18 @@ export async function importBackup(data: BackupData): Promise<void> {
         const converted: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(rest)) {
           if (dateFields.includes(k) && typeof v === "string" && v) {
-            // Tanggal tak terbaca dibiarkan apa adanya (Timestamp.fromDate(Invalid Date) tidak melempar galat,
-            // tetapi menghasilkan Timestamp rusak).
-            try {
-              const tgl = new Date(v);
-              converted[k] = Number.isNaN(tgl.getTime()) ? v : Timestamp.fromDate(tgl);
-            } catch {
-              converted[k] = v;
-            }
+            converted[k] = keTimestamp(v);
+          } else if (k === "periodeNonaktif" && Array.isArray(v)) {
+            converted[k] = v.map((p: Record<string, unknown>) => ({
+              mulai: typeof p?.mulai === "string" ? keTimestamp(p.mulai) : p?.mulai,
+              selesai: typeof p?.selesai === "string" ? keTimestamp(p.selesai) : p?.selesai,
+            }));
           } else {
             converted[k] = v;
           }
         }
+        // Penanda untuk firestore.rules: tulisan ini berasal dari pemulihan backup oleh admin.
+        if (col.name === "tagihan" || col.name === "activityLog") converted.dipulihkan = true;
         const ref = id ? doc(db, col.name, id) : doc(collection(db, col.name));
         batch.set(ref, converted);
       }
@@ -816,13 +866,17 @@ export async function importBackup(data: BackupData): Promise<void> {
 
   // Restore settings (DEFAULT E2): updateDoc seperti semula; bila dokumen settings/main belum ada (galat
   // "not-found", mis. proyek Firestore baru) → setDoc. `settings` kosong/null dilewati.
-  if (settings && Object.keys(settings as object).length > 0) {
+  // Status kunci tidak ikut dipulihkan: impor tidak boleh mengunci/membuka aplikasi.
+  const { globalLock: _kunci, ...pengaturan } = (settings ?? {}) as Record<string, unknown>;
+  void _kunci;
+  if (Object.keys(pengaturan).length > 0) {
     const settingsRef = doc(db, "settings", "main");
     try {
-      await updateDoc(settingsRef, settings as Record<string, unknown>);
+      await updateDoc(settingsRef, pengaturan);
     } catch (err) {
       if ((err as { code?: string } | null)?.code !== "not-found") throw err;
-      await setDoc(settingsRef, settings as Record<string, unknown>);
+      await setDoc(settingsRef, pengaturan);
     }
   }
+  return { tagihanDilewati };
 }

@@ -1,10 +1,6 @@
 // src/components/features/tunggakan/__tests__/BatasMasaDepan.test.tsx
-// v1.8.1 Tahap 5 — T2-7(c) (SPEC §17.7): VERIFIKASI BACA-SAJA atas dugaan Tahap 2 — bila batas "Tunggakan s/d [bulan]" dipilih ke
-// MASA DEPAN, loop pembuat baris turunan hanya menjaga bulan batas itu sendiri, sehingga bulan yang BELUM lewat batas
-// (bulan berjalan dan bulan-bulan sebelum batas) ikut masuk daftar Tunggakan sebagai "Menunggak".
-//
-// Uji ini mendokumentasikan perilaku SEKARANG (kode TIDAK diubah; perbaikan menunggu keputusan pemilik: KEPUTUSAN T2-7 c=perbaiki).
-// Bila kelak diperbaiki, uji "dugaan terverifikasi" memang harus diubah (kebalikannya: hanya Agustus yang masuk).
+// T2-7(c): batas "Tunggakan s/d [bulan]" yang dipilih ke MASA DEPAN tidak boleh memasukkan bulan yang belum lewat
+// batas bayar (bulan berjalan sebelum batas, dan bulan-bulan sesudahnya). Dulu ikut masuk; diperbaiki di v1.9.0.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -58,25 +54,23 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("T2-7(c) — batas Tunggakan dipilih ke masa depan (baca-saja)", () => {
+describe("T2-7(c) — batas Tunggakan dipilih ke masa depan", () => {
   it("kontrol: batas = bulan berjalan (September), hari ini 10 Sep → hanya Agustus (lampau); akumulasi 1 bulan", async () => {
     const r = await bacaDaftar(9);
     expect(r.baris).toEqual(["Agustus"]);
     expect(r.akumulasi).toBe("1");
   });
 
-  it("DUGAAN TERVERIFIKASI: batas = November (masa depan) → September dan Oktober IKUT masuk dan terhitung (akumulasi 3 bulan) padahal berpil 'Belum Periode'", async () => {
-    // Seharusnya (aturan getFasePeriodeTagihan/isMenunggak): hanya Agustus. Kenyataan sekarang: Agustus + September + Oktober.
+  it("batas = November (masa depan) → tetap hanya Agustus; September & Oktober belum lewat batas", async () => {
     const r = await bacaDaftar(11);
-    expect(r.baris).toEqual(["Agustus", "September", "Oktober"]);
-    expect(r.baris).not.toContain("November"); // bulan batas sendiri memang dijaga oleh isMenunggak
-    expect(r.akumulasi).toBe("3");            // dihitung sebagai tunggakan...
-    expect(r.pilBelumPeriode).toBe(2);        // ...tetapi pil barisnya "Belum Periode": daftar bertentangan dengan dirinya sendiri
+    expect(r.baris).toEqual(["Agustus"]);
+    expect(r.akumulasi).toBe("1");
+    expect(r.pilBelumPeriode).toBe(0);
   });
 
-  it("DUGAAN TERVERIFIKASI: batas = Oktober → September (bulan berjalan, belum lewat batas) ikut masuk; akumulasi 2 bulan", async () => {
+  it("batas = Oktober → September (bulan berjalan, belum lewat batas) tidak ikut; akumulasi 1 bulan", async () => {
     const r = await bacaDaftar(10);
-    expect(r.baris).toEqual(["Agustus", "September"]);
-    expect(r.akumulasi).toBe("2");
+    expect(r.baris).toEqual(["Agustus"]);
+    expect(r.akumulasi).toBe("1");
   });
 });

@@ -10,12 +10,15 @@ import { useAppStore } from "@/store/useAppStore";
  * Semua view baca dari store → tidak ada delay/loading per-halaman.
  */
 export function useData() {
-  const { activeBulan, activeTahun, setMembers, resetMembers, setTagihan, firebaseUser } = useAppStore();
+  const { activeBulan, activeTahun, setMembers, resetMembers, setTagihan, mulaiMuatTagihan, setGalatData, firebaseUser } = useAppStore();
 
   // Members — subscribe sekali saat login, unsubscribe saat logout
   useEffect(() => {
     if (!firebaseUser) return;
-    const unsub = listenMembers((data) => setMembers(data));
+    const unsub = listenMembers(
+      (data) => { setMembers(data); setGalatData("pelanggan", false); },
+      () => setGalatData("pelanggan", true)
+    );
     return () => {
       unsub();
       // Reset membersLoaded juga — supaya sesi login berikutnya (ganti akun
@@ -23,14 +26,21 @@ export function useData() {
       // sebelum listener baru benar-benar menerima data.
       resetMembers();
     };
-  }, [firebaseUser, setMembers, resetMembers]);
+  }, [firebaseUser, setMembers, resetMembers, setGalatData]);
 
   // Tagihan — re-subscribe saat bulan/tahun aktif berubah
   useEffect(() => {
     if (!firebaseUser) return;
     // Reset dulu ke kosong supaya UI tidak tampilkan data bulan lama
-    setTagihan([]);
-    const unsub = listenTagihan(activeBulan, activeTahun, (data) => setTagihan(data));
+    mulaiMuatTagihan();
+    setGalatData("tagihan", false);
+    const unsub = listenTagihan(
+      activeBulan,
+      activeTahun,
+      (data) => { setTagihan(data); setGalatData("tagihan", false); },
+      // Gagal ≠ kosong: daftar tetap "belum dimuat" supaya tidak ada entry ganda.
+      () => setGalatData("tagihan", true)
+    );
     return () => unsub();
-  }, [firebaseUser, activeBulan, activeTahun, setTagihan]);
+  }, [firebaseUser, activeBulan, activeTahun, setTagihan, mulaiMuatTagihan, setGalatData]);
 }

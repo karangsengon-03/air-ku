@@ -1,4 +1,5 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect } from "react";
 import { Plus, Trash2, Edit2, History, Zap, Gauge } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -95,6 +96,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
   };
 
   const handleSave = () => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     const a = parseInt(abonemen) || 0;
     if (a < 0) { toast.error("Abonemen tidak boleh negatif"); return; }
     for (let i = 0; i < bloks.length; i++) {

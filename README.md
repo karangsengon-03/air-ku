@@ -7,7 +7,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 
 ## Versi Terkini
 
-**v1.8.2** — Oktober 2026
+**v1.9.0** — Desember 2026
 
 ---
 
@@ -38,7 +38,7 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
 - Dropdown nomor sambungan — nomor terpakai tidak bisa dipilih ganda
 - **Tanggal Terdaftar** — bisa diisi manual (default: waktu submit). Ini yang menentukan sejak bulan apa pelanggan wajib ditagih; pelanggan tidak akan pernah tampil menunggak/belum-dientry untuk bulan sebelum tanggal ini
 - **Tanggal Nonaktif/Pindah** — diisi otomatis (hari ini) atau manual saat status diubah dari Aktif. Pelanggan berhenti ditagih sejak bulan setelah tanggal ini
-- **Reaktivasi (non-permanen)** — status bisa dikembalikan ke Aktif kapan saja. Saat diaktifkan kembali, tanggal nonaktif dibersihkan dan tanggal terdaftar diperbarui ke tanggal reaktivasi, sehingga periode nonaktif tidak dihitung sebagai tunggakan
+- **Reaktivasi** — status bisa dikembalikan ke Aktif kapan saja. Tanggal terdaftar TIDAK berubah, jadi tunggakan lama tetap ditagih. Admin mengisi "Nonaktif sejak" dan "Aktif kembali sejak"; bulan di antara keduanya tidak ditagih (bulan saat berhenti dan bulan saat aktif lagi tetap ditagih). Riwayat masa nonaktif bisa ditambah atau dihapus di form edit pelanggan
 - Riwayat pendaftaran pertama (`tanggalPendaftaranPertama`) tetap tersimpan terpisah dan tidak pernah berubah, murni sebagai jejak historis
 
 ### Sistem Tarif
@@ -54,7 +54,9 @@ Dikelola oleh HIPPAM Karang Sengon, Desa Karang Sengon, Klabang - Bondowoso - Ja
   - Per Member — admin pilih Langsung Lunas atau Catat Tagihan per transaksi
   - Global Langsung Lunas — semua entry otomatis lunas
   - Global Catat Tagihan — semua entry dicatat dulu, tandai lunas terpisah
-- Meter awal selalu bisa diedit (tidak dikunci) untuk penyesuaian pemasangan awal water meter
+- **Meter awal otomatis** — diisi dari meter akhir pencatatan terakhir (juga bila ada bulan yang terlewat, dengan keterangan), dan tetap bisa diubah manual. Bila sesudahnya ada bulan iuran rata, petugas mengisi sendiri agar air yang sudah dibayar tidak tertagih lagi
+- **Satu tagihan per pelanggan per bulan**, tidak boleh negatif — dicek aplikasi dan `firestore.rules`
+- Menyimpan tagihan memerlukan koneksi internet
 
 ### Status Tagihan 3 Tier
 | Status | Warna | Kondisi |
@@ -92,8 +94,9 @@ Pembayaran lebih awal (sebelum tanggal 20) tetap boleh dicatat kapan pun.
 | Fitur | Admin | Penagih | Viewer (Warga) |
 |---|---|---|---|
 | Entry + Langsung Lunas | ✓ | ✓ | — |
-| Entry Catat Tagihan | ✓ | — | — |
+| Entry Catat Tagihan | ✓ | ✓ | — |
 | Tandai Lunas | ✓ | ✓ | — |
+| Hapus / koreksi tagihan | ✓ | — | — |
 | Kelola Pelanggan | ✓ | — | — |
 | Pengaturan | ✓ | — | — |
 | Lihat Data | ✓ | ✓ | ✓ |
@@ -159,6 +162,8 @@ npm run build      # production build
 ```
 
 ### Deploy Firestore Rules
+**v1.9.0 mengubah rules.** Urutannya: (1) deploy aplikasi, (2) pastikan semua perangkat petugas sudah menampilkan v1.9.0, (3) baru terbitkan rules. Aplikasi versi lama tidak bisa mencatat tagihan setelah rules baru aktif. Bisa lewat Firebase Console (Firestore → Rules → tempel isi `firestore.rules` → Publish) atau:
+
 ```bash
 firebase deploy --only firestore:rules
 ```
@@ -196,6 +201,7 @@ Versi otomatis dibaca dari `package.json` → tampil di Header dan halaman Penga
 
 | Versi | Tanggal | Ringkasan |
 |---|---|---|
+| **1.9.0** | Des 2026 | **`firestore.rules` berubah dan harus diterbitkan.** Tagihan ganda dan negatif ditolak di server; penagih hanya bisa mencatat dan menandai lunas; log mencatat akun dan peran sebenarnya; gembok aplikasi ditegakkan server dan tercatat di log. Penagih bisa Catat Tagihan dan Tandai Lunas di Entry, Tagihan, dan Tunggakan. Meter awal otomatis dari pencatatan terakhir. Struk PDF/WA merinci semua blok dan iuran rata dengan benar. Rekap tetap menghitung pembayaran pelanggan yang kemudian nonaktif/pindah. Tunggakan tidak lagi memuat bulan yang belum lewat batas. Reaktivasi: masa nonaktif tidak ditagih, tunggakan lama tetap. Pengaturan gagal dimuat tidak lagi diganti tarif bawaan. Restore melewati tagihan ganda dan tidak mengubah status gembok. Next.js 16.4.3 → 16.5.3. |
 | **1.8.2** | Okt 2026 | Penyempurnaan akhir sebelum deploy — **skema Firestore, query, dan aturan akses TIDAK berubah** (`firestore.rules` tidak perlu dideploy ulang). **Next.js 16.3.1 → 16.4.3** (satu-satunya pustaka yang berubah). **Impor backup**: tanggal pelanggan (`tanggalTerdaftar`, `tanggalPendaftaranPertama`, `tanggalNonaktif`) kini dikembalikan menjadi Timestamp (dulu tertinggal sebagai teks sehingga terbaca kosong); log aktivitas yang sudah ada di database dilewati (log bersifat append-only di rules, menimpanya ditolak dan menggagalkan impor); tanggal rusak dibiarkan apa adanya. **Grafik**: tombol "Tampilkan semua" untuk menampilkan angka di semua titik/batang (selaras prototipe). Dua berkas PDF rekap berisi data pelanggan dihapus dari repo. |
 | **1.8.1** | Okt 2026 | Perbaikan akhir penyempurnaan v1.8.0 — **skema Firestore, query, aturan akses, dan pustaka TIDAK berubah**. **Impor backup tangguh**: koleksi opsional yang hilang dianggap kosong, bentuk berkas divalidasi SEBELUM penulisan apa pun (tidak ada impor sebagian), `settings` dibuat bila dokumen belum ada, pesan gagal menyebut impor aman diulang. **Log tidak lagi menahan aksi**: 13 titik log memakai pencatat aman tanpa menunggu; Keluar menulis log paling lama 1,5 detik lalu keluar apa pun nasib log; “Tandai Semua Lunas” tidak berhenti karena log. **Login**: tautan “Lupakan akun ini” (konfirmasi di kartu, hanya dua kunci dihapus, form langsung kosong); **satu alur Keluar** di Header dan Pengaturan dengan pilihan melupakan akun tersimpan; **tanpa kilatan** di ponsel lambat (penahan berukuran kartu sampai akun tersimpan terbaca, tak ada input yang bisa diketik sebelum JS aktif). Pengaturan **Mode Tunggakan dihapus** (tak pernah dibaca logika mana pun; entri Log lama tetap tampil dan tidak ditawarkan di filter). **Istilah status seragam** di PDF struk, teks WA, PDF Rekap, dan Excel (Lunas · Ditagih · Menunggak · Perlu Dientry · Belum Periode). 493 unit test lulus (326 pada v1.8.0) + 0 TS error + 0 ESLint + production build |
 | **1.8.0** | Okt 2026 | Penyempurnaan logika & fitur pasca-redesain (**skema Firestore, query, hak akses per peran, dan pustaka TIDAK berubah**). **Aturan periode tagihan**: periode mulai tgl 20 (batas Menunggak tetap dinamis: hari terakhir bulan − 1; bulan 30 hari = periode 20–28, Menunggak mulai 29), satu fungsi status (`getStatusTampil`) dipakai Dashboard, Tagihan, Entry, Tunggakan, dan Detail Pelanggan; status baru **"Perlu Dientry"** (pelanggan aktif tanpa dokumen pada periode, Rp 0) dan **"Belum Periode"** (tgl 1–19); kata "Belum" sebagai label status riwayat diganti "Ditagih"; riwayat Detail Pelanggan memuat baris turunan per bulan ("Iuran Rata/0 m³" untuk iuran rata); bayar lebih awal tetap boleh. **Tunggakan**: dialog **"Tandai Lunas Semua Tagihan"** dengan rincian per bulan + total (memperbaiki bug yang hanya mengonfirmasi tagihan terakhir). **Navigasi bulan tunggal** di Rekap dan Operasional (lewat Header; label periode non-interaktif). **Operasional**: hero "% dari pendapatan bulan ini". **Log Aktivitas**: lima aksi baru tercatat (Ubah Mode Tunggakan, Ubah Dusun dan RT, Ubah Info Organisasi, Export Backup, Import Backup; kegagalan log tidak menggagalkan aksi utama) dan filter tanggal memakai tanggal lokal (WIB), bukan UTC. **Login**: tombol "Masuk" akun tersimpan kini nonaktif dengan teks "Memuat…" selama proses, dan peringatan hidrasi di konsol hilang (akun tersimpan dibaca setelah hidrasi; isi `localStorage`, alur masuk, dan sesi tidak berubah). 326 unit test lulus (139 pada v1.7.0; termasuk 18 uji komponen Login akun tersimpan: tombol nonaktif, hidrasi, `localStorage` tak berubah) + 0 TS error + 0 ESLint + production build |

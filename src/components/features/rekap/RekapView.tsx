@@ -113,7 +113,9 @@ export default function RekapView() {
 
   const jumlahLunas = filtered.filter((r) => r.status === "lunas").length;
   const jumlahMenunggak = filtered.filter((r) => r.menunggak).length;
-  const jumlahDitagih = filtered.filter((r) => r.status === "belum" && !r.menunggak).length;
+  const jumlahDitagih = filtered.filter((r) => r.status === "belum" && !r.menunggak && !r.tanpaDokumen).length;
+  const jumlahPerluDientry = filtered.filter((r) => r.tanpaDokumen && !r.menunggak && r.fase !== "belum-periode").length;
+  const jumlahBelumPeriode = filtered.filter((r) => r.tanpaDokumen && !r.menunggak && r.fase === "belum-periode").length;
   const jumlahBelum = jumlahDitagih + jumlahMenunggak;
   const totalTerkumpul = filtered.filter((r) => r.status === "lunas").reduce((a, r) => a + r.total, 0);
   const totalTagihan = filtered.reduce((a, r) => a + r.total, 0);
@@ -401,6 +403,8 @@ export default function RekapView() {
             jumlahBelum={jumlahBelum}
             jumlahDitagih={jumlahDitagih}
             jumlahMenunggak={jumlahMenunggak}
+          jumlahPerluDientry={jumlahPerluDientry}
+          jumlahBelumPeriode={jumlahBelumPeriode}
           />
           <button type="button" onClick={() => fetchData()} className="btn-ghost">
             Perbarui Data

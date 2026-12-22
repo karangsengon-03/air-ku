@@ -2,6 +2,7 @@
 import { AlertCircle, CheckCircle2, Droplets } from "lucide-react";
 import { formatRp, formatM3 } from "@/lib/helpers";
 import { AppSettings } from "@/types";
+import { labelBulanMeter, type InfoMeter } from "@/lib/tagihan";
 
 interface KalkulasiResult {
   pemakaian: number;
@@ -17,8 +18,8 @@ interface MeterFormProps {
   meterAwal: number | "";
   meterAkhir: number | "";
   meterAwalAuto: boolean;
-  /** Meter akhir bulan lalu (null = belum ada riwayat). Hanya untuk petunjuk; tidak mengubah perhitungan. */
-  lastMeter: number | null;
+  /** Pencatatan meter terakhir (null = belum pernah ditagih). Hanya untuk petunjuk; tidak mengubah perhitungan. */
+  infoMeter: InfoMeter | null;
   kalkulasi: KalkulasiResult | null;
   settings: AppSettings;
   meterAkhirRef: React.RefObject<HTMLInputElement | null>;
@@ -28,7 +29,7 @@ interface MeterFormProps {
 }
 
 export default function MeterForm({
-  bulanLabel, meterAwal, meterAkhir, meterAwalAuto, lastMeter, kalkulasi, settings,
+  bulanLabel, meterAwal, meterAkhir, meterAwalAuto, infoMeter, kalkulasi, settings,
   meterAkhirRef, onMeterAwalChange, onMeterAkhirChange, onUseLastMeter,
 }: MeterFormProps) {
   // Kondisi sama persis dengan versi sebelumnya
@@ -49,20 +50,43 @@ export default function MeterForm({
             id="meter-awal"
             className="input-field input-num mono"
             type="number"
+            min={0}
             inputMode="numeric"
             placeholder="0"
             value={meterAwal}
             onChange={(e) => onMeterAwalChange(e.target.value === "" ? "" : Number(e.target.value))}
           />
-          {lastMeter !== null && (
-            meterAwal === lastMeter ? (
-              <span className="hint-ok">
-                <CheckCircle2 size={14} aria-hidden="true" /> Sama dengan meter akhir bulan lalu ({lastMeter})
+          {typeof meterAwal === "number" && meterAwal < 0 && (
+            <span className="field-err"><AlertCircle size={14} /> Meter tidak boleh negatif</span>
+          )}
+          {infoMeter && infoMeter.bulanIuranRata > 0 ? (
+            <span className="hint-warn">
+              <span>
+                {infoMeter.meter === null
+                  ? "Bulan sebelumnya iuran rata, belum ada angka meter."
+                  : `Meter terakhir ${infoMeter.meter} (${labelBulanMeter(infoMeter)}), sesudahnya ${infoMeter.bulanIuranRata} bulan iuran rata.`}{" "}
+                Isi sesuai meteran agar air yang sudah dibayar tidak tertagih lagi.
+              </span>
+              {infoMeter.meter !== null && meterAwal !== infoMeter.meter && (
+                <button type="button" className="pill-btn" onClick={onUseLastMeter}>Pakai {infoMeter.meter}</button>
+              )}
+            </span>
+          ) : infoMeter && infoMeter.meter !== null && (
+            meterAwal !== infoMeter.meter ? (
+              <span className="hint-warn">
+                <span>Berbeda dari meter terakhir {infoMeter.meter} ({labelBulanMeter(infoMeter)})</span>
+                <button type="button" className="pill-btn" onClick={onUseLastMeter}>Pakai {infoMeter.meter}</button>
+              </span>
+            ) : infoMeter.bulanKosong > 0 ? (
+              <span className="hint-warn">
+                <span>
+                  Meter terakhir dari {labelBulanMeter(infoMeter)}. {infoMeter.bulanKosong} bulan sesudahnya belum dientry,
+                  jadi pemakaian ini mencakup bulan-bulan itu.
+                </span>
               </span>
             ) : (
-              <span className="hint-warn">
-                <span>Berbeda dari meter akhir bulan lalu ({lastMeter})</span>
-                <button type="button" className="pill-btn" onClick={onUseLastMeter}>Pakai {lastMeter}</button>
+              <span className="hint-ok">
+                <CheckCircle2 size={14} aria-hidden="true" /> Sama dengan meter akhir bulan lalu ({infoMeter.meter})
               </span>
             )
           )}
@@ -76,6 +100,7 @@ export default function MeterForm({
             ref={meterAkhirRef}
             className={`input-field input-num mono${akhirKurang ? " bad" : ""}`}
             type="number"
+            min={0}
             inputMode="numeric"
             placeholder="Angka di meteran"
             value={meterAkhir}

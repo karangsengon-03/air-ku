@@ -3,6 +3,8 @@ import { User } from "firebase/auth";
 import { AppSettings, UserRole, Member, Tagihan, defaultSettings } from "@/types";
 import { getBulanTahunAktif } from "@/lib/helpers";
 
+export type SumberData = "pengaturan" | "pelanggan" | "tagihan";
+
 interface Toast {
   id: string;
   type: "success" | "error" | "info";
@@ -56,7 +58,14 @@ interface AppState {
   setMembers: (members: Member[]) => void;
   resetMembers: () => void;
   tagihan: Tagihan[];
+  /** false selama daftar tagihan bulan aktif belum diterima dari server. */
+  tagihanDimuat: boolean;
   setTagihan: (tagihan: Tagihan[]) => void;
+  mulaiMuatTagihan: () => void;
+
+  /** Sumber data yang gagal dimuat — ditampilkan sebagai peringatan di AppShell. */
+  galatData: Partial<Record<SumberData, boolean>>;
+  setGalatData: (sumber: SumberData, galat: boolean) => void;
 }
 
 const { bulan: initBulan, tahun: initTahun } = getBulanTahunAktif();
@@ -119,5 +128,10 @@ export const useAppStore = create<AppState>((set) => ({
   // login berikutnya tidak keliru menganggap data lama masih valid.
   resetMembers: () => set({ members: [], membersLoaded: false }),
   tagihan: [],
-  setTagihan: (tagihan) => set({ tagihan }),
+  tagihanDimuat: false,
+  setTagihan: (tagihan) => set({ tagihan, tagihanDimuat: true }),
+  mulaiMuatTagihan: () => set({ tagihan: [], tagihanDimuat: false }),
+
+  galatData: {},
+  setGalatData: (sumber, galat) => set((state) => ({ galatData: { ...state.galatData, [sumber]: galat } })),
 }));

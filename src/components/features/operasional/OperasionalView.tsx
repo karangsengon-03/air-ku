@@ -1,5 +1,6 @@
 "use client";
 
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect, useMemo } from "react";
 import { Banknote, Plus, Trash2, Wallet } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
@@ -14,7 +15,7 @@ import OperasionalForm from "./OperasionalForm";
 import { hitungPendapatanLunas, hitungPersenDariPendapatan } from "./persenPendapatan";
 
 export default function OperasionalView() {
-  const { activeBulan, activeTahun, tagihan, firebaseUser, userRole, showConfirm } = useAppStore();
+  const { activeBulan, activeTahun, tagihan, firebaseUser, userRole, showConfirm, settings } = useAppStore();
   const isAdmin = userRole?.role === "admin";
 
   const [list, setList] = useState<Operasional[]>([]);
@@ -37,11 +38,15 @@ export default function OperasionalView() {
     const unsub = listenOperasional(activeBulan, activeTahun, (data) => {
       setList(data);
       setLoading(false);
+    }, () => {
+      setLoading(false);
+      toast.error("Gagal memuat pengeluaran.");
     });
     return unsub;
   }, [activeBulan, activeTahun]);
 
   function handleDelete(o: Operasional) {
+    if (settings?.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     showConfirm(
       "Hapus Pengeluaran",
       `Yakin hapus "${o.label}" sebesar ${formatRp(o.nominal)}?`,
@@ -85,7 +90,7 @@ export default function OperasionalView() {
         <button
           className="btn-primary"
           style={{ width: "100%" }}
-          onClick={() => setShowForm(true)}
+          onClick={() => { if (settings?.globalLock) { toast.error(PESAN_TERKUNCI); return; } setShowForm(true); }}
         >
           <Plus size={18} /> Catat Pengeluaran
         </button>

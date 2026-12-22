@@ -25,6 +25,7 @@ vi.mock("@/lib/db", () => ({
   cekMemberPunyaTagihan: h.cekMemberPunyaTagihan,
   getTagihanByMember: h.getTagihanByMember,
   saveMember: h.saveMember,
+  cekNomorSambunganTerpakai: vi.fn().mockResolvedValue(false),
   updateMember: h.updateMember,
   saveActivityLog: h.saveActivityLog,
 }));

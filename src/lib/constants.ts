@@ -11,6 +11,8 @@ export const APP_NAME = "AirKu";
 export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0";
 export const APP_SUBTITLE = "Sistem Iuran Air Desa";
 
+export const PESAN_TERKUNCI = "Aplikasi sedang dikunci. Data tidak diubah.";
+
 export const MONTHS = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
   "Juli", "Agustus", "September", "Oktober", "November", "Desember",

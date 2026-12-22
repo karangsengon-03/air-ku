@@ -1,5 +1,6 @@
 "use client";
 
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useMemo } from "react";
 import { Users, Plus } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
@@ -79,6 +80,7 @@ export default function MembersView() {
   }
 
   async function handleDelete(m: Member) {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     const punyaTagihan = await cekMemberPunyaTagihan(m.id!);
     if (punyaTagihan) {
       toast.error("Tidak bisa hapus — pelanggan memiliki riwayat tagihan. Ubah status menjadi Non-Aktif atau Pindah.");
@@ -126,7 +128,7 @@ export default function MembersView() {
             type="button"
             className="btn-primary btn-sm"
             style={{ width: "auto" }}
-            onClick={() => { setEditTarget(null); setModalOpen(true); }}
+            onClick={() => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(null); setModalOpen(true); }}
           >
             <Plus size={16} strokeWidth={2.5} aria-hidden="true" />Tambah
           </button>
@@ -172,7 +174,7 @@ export default function MembersView() {
               isAdmin={isAdmin}
               isViewer={isViewer}
               onDetail={openDetail}
-              onEdit={(m) => { setEditTarget(m); setModalOpen(true); }}
+              onEdit={(m) => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(m); setModalOpen(true); }}
               onDelete={handleDelete}
             />
           ))}

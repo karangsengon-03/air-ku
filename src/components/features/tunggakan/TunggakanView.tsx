@@ -9,7 +9,7 @@ import {
   updateTagihanStatus
 } from "@/lib/db";
 import { catatLogAman } from "@/components/features/settings/logAktivitas";
-import { formatRp, isMenunggak, getMemberStartPeriode, getBulanTahunAktif } from "@/lib/helpers";
+import { formatRp, isMenunggak, getMemberStartPeriode, isMemberTerdaftarSaatPeriode, getBulanTahunAktif } from "@/lib/helpers";
 import { shareTagihan } from "@/lib/export";
 import { MONTHS } from "@/lib/constants";
 import { Tagihan } from "@/types";
@@ -87,16 +87,6 @@ export default function TunggakanView() {
         // 3. Buat virtual entries untuk member yang belum di-entry sama sekali
         const membersAktif = members.filter((m) => m.status === "aktif");
         const virtual: Tagihan[] = [];
-        // FIX v1.4.2: activeBulan di sini adalah batas atas periode yang
-        // DIPILIH pengguna ("Tunggakan s/d [Bulan] [Tahun]"), bukan bulan
-        // sekarang sungguhan. isMenunggak() butuh bulan SEKARANG SUNGGUHAN
-        // sebagai parameter ketiga/keempat — sebelumnya dipanggil dengan
-        // activeBulan di situ juga, sehingga jika pengguna memilih cutoff ke
-        // bulan lampau (mis. Juni, padahal sekarang sudah Agustus), fungsi
-        // ini salah jatuh ke cabang "bulan sama" (bandingkan tanggal-hari-ini
-        // terhadap batas Juni) alih-alih cabang "bulan lampau, selalu true".
-        const menunggakBulanAktif = isMenunggak(activeBulan, activeTahun, bulanSekarangIni, tahunSekarangIni);
-
         // Tentukan range bulan yang perlu dicek: dari bulan terdaftar s/d bulan aktif
         membersAktif.forEach((m) => {
           if (!m.id) return;
@@ -112,12 +102,13 @@ export default function TunggakanView() {
           let b = startBulan;
 
           while (y < activeTahun || (y === activeTahun && b <= activeBulan)) {
-            // Bulan aktif: hanya masuk tunggakan jika sudah lewat batas aman
-            // bulan itu (lihat getBatasMenunggakTanggal di helpers.ts)
-            if (y === activeTahun && b === activeBulan && !menunggakBulanAktif) break;
+            // Tunggakan hanya bulan yang SUDAH lewat batas bayar dilihat dari hari ini — juga bila batas
+            // "s/d" dipilih ke masa depan. Bulan sesudah yang pertama belum lewat batas pasti belum juga.
+            if (!isMenunggak(b, y, bulanSekarangIni, tahunSekarangIni)) break;
 
             const key = `${m.id}-${y}-${b}`;
-            if (!entrySet.has(key)) {
+            // Bulan dalam masa nonaktif tidak ditagih (tunggakan sebelum berhenti tetap ada).
+            if (!entrySet.has(key) && isMemberTerdaftarSaatPeriode(m, b, y)) {
               virtual.push({
                 id: `virtual-${m.id}-${b}-${y}`,
                 memberId: m.id,

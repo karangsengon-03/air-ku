@@ -1,4 +1,5 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import React from "react";
 import { MapPin, Plus, Edit2, Trash2, ChevronDown, ChevronUp, X } from "lucide-react";
 import { updateSettings } from "@/lib/db";
@@ -67,6 +68,7 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
 
   // Mengembalikan true bila tersimpan (dipakai agar log HANYA dicatat untuk perubahan yang berhasil).
   const save = async (data: Partial<typeof settings>): Promise<boolean> => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return false; }
     setSaving(true);
     try { await updateSettings(data); toast.success("Tersimpan"); return true; }
     catch { toast.error("Gagal menyimpan"); return false; }

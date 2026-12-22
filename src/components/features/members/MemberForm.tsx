@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, AlertCircle } from "lucide-react";
+import { ArrowLeft, AlertCircle, Plus, Trash2 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
-import { saveMember, updateMember } from "@/lib/db";
+import { saveMember, updateMember, cekNomorSambunganTerpakai } from "@/lib/db";
 import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import { Member, MemberStatus } from "@/types";
 import { STATUS_LABEL } from "./MemberCard";
@@ -14,8 +14,9 @@ import { toast } from "@/lib/toast";
 import ModalPortal from "@/components/ui/ModalPortal";
 import Banner from "@/components/ui/Banner";
 import Segmented from "@/components/ui/Segmented";
-import { generateNomorList, toDateInputValue } from "@/lib/helpers";
-import { Timestamp, serverTimestamp } from "firebase/firestore";
+import { generateNomorList, toDateInputValue, hariIniLokal } from "@/lib/helpers";
+import { periksaPeriode, keTimestampPeriode, type PeriodeInput } from "./periodeNonaktif";
+import { Timestamp } from "firebase/firestore";
 
 interface MemberFormProps {
   editTarget: Member | null;
@@ -59,6 +60,15 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
 
   const dusunList = useMemo(() => settings.dusunList || [], [settings.dusunList]);
 
+  // Masa nonaktif yang sudah berlalu — bisa ditambah/dihapus untuk membetulkan data lama.
+  const periodeAwal = useMemo<PeriodeInput[]>(
+    () => (editTarget?.periodeNonaktif ?? []).map((p) => ({ mulai: toDateInputValue(p.mulai), selesai: toDateInputValue(p.selesai) })),
+    [editTarget]
+  );
+  const [periode, setPeriode] = useState<PeriodeInput[]>(periodeAwal);
+  const ubahPeriode = (i: number, bagian: keyof PeriodeInput, nilai: string) =>
+    setPeriode((daftar) => daftar.map((p, j) => (j === i ? { ...p, [bagian]: nilai } : p)));
+
   const {
     register,
     handleSubmit,
@@ -80,10 +90,11 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           meterAwalPertama: "",
           tanggalTerdaftar: toDateInputValue(editTarget.tanggalTerdaftar ?? editTarget.createdAt),
           tanggalNonaktif: toDateInputValue(editTarget.tanggalNonaktif),
+          tanggalAktifKembali: "",
         }
       : {
           nama: "", nomorSambungan: defaultNomor, alamat: "KARANG SENGON", rt: "", dusun: "",
-          status: "aktif", meterAwalPertama: "", tanggalTerdaftar: "", tanggalNonaktif: "",
+          status: "aktif", meterAwalPertama: "", tanggalTerdaftar: "", tanggalNonaktif: "", tanggalAktifKembali: "",
         },
   });
 
@@ -116,8 +127,14 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
     }
 
     try {
-      // Validasi nomor terpakai (sudah dihandle via dropdown disabled, tapi double-check)
-      if (nomorTerpakai.has(data.nomorSambungan.trim())) {
+      if (settings.globalLock) {
+        setError("root", { message: "Aplikasi sedang dikunci. Data tidak disimpan." });
+        return;
+      }
+      // Validasi nomor terpakai: daftar di layar, lalu tanya server (bisa baru dipakai perangkat lain).
+      const nomorBaru = data.nomorSambungan.trim();
+      const nomorBerubah = nomorBaru !== editTarget?.nomorSambungan;
+      if (nomorTerpakai.has(nomorBaru) || (nomorBerubah && (await cekNomorSambunganTerpakai(nomorBaru, editTarget?.id)))) {
         setError("nomorSambungan", {
           message: `Nomor sambungan "${data.nomorSambungan}" sudah digunakan pelanggan lain.`,
         });
@@ -142,6 +159,22 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           data.tanggalNonaktif !== "" &&
           data.tanggalNonaktif !== nilaiNonaktifTersimpan;
 
+        // Masa nonaktif yang akan disimpan: isi daftar, ditambah masa yang baru berakhir bila diaktifkan kembali.
+        const daftarPeriode = [...periode];
+        if (aktifKembali) {
+          if (!data.tanggalNonaktif) {
+            setError("tanggalNonaktif", { message: "Isi sejak kapan pelanggan ini nonaktif" });
+            return;
+          }
+          daftarPeriode.push({ mulai: data.tanggalNonaktif, selesai: data.tanggalAktifKembali || hariIniLokal() });
+        }
+        const galatPeriode = periksaPeriode(daftarPeriode, data.tanggalTerdaftar);
+        if (galatPeriode) {
+          setError("root", { message: galatPeriode });
+          return;
+        }
+        const periodeBerubah = JSON.stringify(daftarPeriode) !== JSON.stringify(periodeAwal);
+
         const updateData: Parameters<typeof updateMember>[1] = {
           // Lapisan kedua penjamin kapital — onChange di input sudah
           // meng-uppercase saat mengetik, tapi .toUpperCase() di sini
@@ -156,6 +189,7 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           // Koreksi manual tanggal terdaftar — hanya dikirim jika diisi, agar
           // tidak menimpa nilai yang sudah ada dengan string kosong.
           ...(data.tanggalTerdaftar ? { tanggalTerdaftar: Timestamp.fromDate(new Date(data.tanggalTerdaftar)) } : {}),
+          ...(periodeBerubah ? { periodeNonaktif: keTimestampPeriode(daftarPeriode) } : {}),
         };
 
         if (berhentiSekarang) {
@@ -164,12 +198,9 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
             data.tanggalNonaktif ? new Date(data.tanggalNonaktif) : new Date()
           );
         } else if (aktifKembali) {
-          // Reaktivasi — bersihkan tanggal nonaktif, dan tanggalTerdaftar mengikuti
-          // tanggal reaktivasi ini (kecuali admin sudah isi manual di atas).
+          // Reaktivasi — tanggal terdaftar TIDAK diubah, jadi tunggakan lama tetap ditagih;
+          // bulan selama nonaktif dikecualikan lewat periodeNonaktif.
           updateData.tanggalNonaktif = null;
-          if (!data.tanggalTerdaftar) {
-            updateData.tanggalTerdaftar = serverTimestamp();
-          }
         } else if (koreksiTanggalNonaktif) {
           // Status tetap nonaktif/pindah, admin cuma mengoreksi tanggalnya —
           // FIX v1.4.1: sebelumnya cabang ini tidak ada sama sekali, jadi
@@ -363,9 +394,22 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
                     ariaLabel="Status pelanggan"
                   />
                   {watchedStatus === "aktif" && editTarget.status !== "aktif" && (
-                    <div className="hint-ok" style={{ alignItems: "flex-start" }}>
-                      Akan diaktifkan kembali sejak tanggal hari ini (atau tanggal terdaftar di atas jika diisi). Riwayat tunggakan selama nonaktif tidak akan dihitung.
-                    </div>
+                    <>
+                      <div className="hint-ok" style={{ alignItems: "flex-start" }}>
+                        Tunggakan sebelum nonaktif tetap ditagih. Bulan di antara dua tanggal di bawah tidak ditagih.
+                      </div>
+                      <div className="fld" style={{ marginTop: 6 }}>
+                        <label htmlFor="member-nonaktif-sejak" className="fld-label">Nonaktif sejak *</label>
+                        <input id="member-nonaktif-sejak" type="date" className={`input-field mono${errors.tanggalNonaktif ? " bad" : ""}`}
+                          {...register("tanggalNonaktif")} />
+                        {errors.tanggalNonaktif && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.tanggalNonaktif.message}</div>}
+                      </div>
+                      <div className="fld" style={{ marginTop: 6 }}>
+                        <label htmlFor="member-aktif-kembali" className="fld-label">Aktif kembali sejak</label>
+                        <input id="member-aktif-kembali" type="date" className="input-field mono" {...register("tanggalAktifKembali")} />
+                        <div className="label-sm">Kosongkan untuk memakai tanggal hari ini.</div>
+                      </div>
+                    </>
                   )}
                   {watchedStatus !== "aktif" && (
                     <div className="fld" style={{ marginTop: 6 }}>
@@ -386,6 +430,28 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Riwayat masa nonaktif (saat edit) */}
+              {editTarget && (
+                <div className="fld">
+                  <span className="fld-label">Riwayat masa nonaktif (tidak ditagih)</span>
+                  {periode.map((p, i) => (
+                    <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                      <input type="date" className="input-field mono" aria-label={`Masa nonaktif ${i + 1} mulai`}
+                        value={p.mulai} onChange={(e) => ubahPeriode(i, "mulai", e.target.value)} />
+                      <input type="date" className="input-field mono" aria-label={`Masa nonaktif ${i + 1} selesai`}
+                        value={p.selesai} onChange={(e) => ubahPeriode(i, "selesai", e.target.value)} />
+                      <button type="button" className="btn-ghost" aria-label={`Hapus masa nonaktif ${i + 1}`}
+                        onClick={() => setPeriode((d) => d.filter((_, j) => j !== i))}>
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setPeriode((d) => [...d, { mulai: "", selesai: "" }])}>
+                    <Plus size={15} aria-hidden="true" /> Tambah masa nonaktif
+                  </button>
                 </div>
               )}
 

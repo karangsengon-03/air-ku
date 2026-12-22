@@ -1,5 +1,6 @@
 "use client";
 // #16c — Dipecah dari SettingsSections.tsx
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect } from "react";
 import { Save, Edit2 } from "lucide-react";
 import { updateSettings } from "@/lib/db";
@@ -27,6 +28,7 @@ export default function InfoOrganisasiSection({ settings }: { settings: AppSetti
   }, [settings, editing]);
 
   const handleSave = async () => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     setSaving(true);
     try {
       const baru = { namaOrganisasi: namaOrg.trim(), desa: desa.trim(), kecamatan: kecamatan.trim() };

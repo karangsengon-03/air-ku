@@ -14,6 +14,12 @@ export interface KalkulasiTagihan {
 }
 
 /** Ambil blokTarif dari settings — fallback ke legacy 2-blok jika tidak ada */
+/** Tanggal hari ini "YYYY-MM-DD" menurut jam perangkat (toISOString memakai UTC → mundur sehari di pagi hari WIB). */
+export function hariIniLokal(sekarang: Date = new Date()): string {
+  const dua = (n: number) => String(n).padStart(2, "0");
+  return `${sekarang.getFullYear()}-${dua(sekarang.getMonth() + 1)}-${dua(sekarang.getDate())}`;
+}
+
 export function getBlokTarif(settings: Pick<AppSettings, "hargaBlok1" | "batasBlok" | "hargaBlok2" | "blokTarif">): BlokTarif[] {
   if (settings.blokTarif && settings.blokTarif.length >= 1) {
     return settings.blokTarif;
@@ -481,7 +487,7 @@ export function getMemberEndPeriode(
  * member yang sudah lama terdaftar.
  */
 export function isMemberTerdaftarSaatPeriode(
-  member: Pick<Member, "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif">,
+  member: Pick<Member, "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif" | "periodeNonaktif">,
   bulan: number,
   tahun: number
 ): boolean {
@@ -497,7 +503,12 @@ export function isMemberTerdaftarSaatPeriode(
     if (tahun === end.tahun && bulan > end.bulan) return false;
   }
 
-  return true;
+  const indeks = tahun * 12 + bulan;
+  return !(member.periodeNonaktif ?? []).some((p) => {
+    const mulai = parseBulanTahun(p.mulai);
+    const selesai = parseBulanTahun(p.selesai);
+    return !!mulai && !!selesai && indeks > mulai.tahun * 12 + mulai.bulan && indeks < selesai.tahun * 12 + selesai.bulan;
+  });
 }
 
 
@@ -536,7 +547,7 @@ export interface RiwayatBulanRow {
  * bulanAktif/tahunAktif = bulan/tahun HARI INI (sama seperti isMenunggak); hariIni boleh disuntik agar mudah diuji.
  */
 export function susunRiwayatBulan(
-  member: Pick<Member, "status" | "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif">,
+  member: Pick<Member, "status" | "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif" | "periodeNonaktif">,
   dokumen: Tagihan[],
   bulanAktif: number,
   tahunAktif: number,
@@ -603,17 +614,14 @@ export function susunRiwayatBulan(
 }
 
 /**
- * Bangun daftar RekapRow untuk satu bulan/tahun tertentu — join antara
- * member aktif dan tagihan yang sudah ada (jika ada), plus status
- * lunas/belum/menunggak. Diekstrak dari RekapView (logika join yang sudah
- * ada sejak awal) supaya bisa dipakai ulang oleh export multi-bulan
- * (Tahunan/Keseluruhan) tanpa duplikasi — perilaku identik dengan yang
- * sudah berjalan di menu Rekap untuk satu bulan.
+ * Bangun daftar RekapRow untuk satu bulan/tahun.
  *
- * bulanSekarang/tahunSekarang WAJIB bulan sungguhan saat ini (dari
- * getBulanTahunAktif()), bukan bulan yang sedang diproses dalam loop —
- * sama seperti kontrak isMenunggak() itu sendiri (lihat komentar di
- * isMenunggak, dan bug regresi v1.4.2 yang jadi alasan kontrak ini ada).
+ * - SEMUA dokumen tagihan bulan itu ikut, apa pun status pelanggannya sekarang: uang yang sudah diterima
+ *   dari pelanggan yang kemudian nonaktif/pindah tidak boleh hilang dari rekap.
+ * - Pelanggan aktif tanpa dokumen menjadi baris `tanpaDokumen` (Rp 0) dengan fase periodenya.
+ *
+ * bulanSekarang/tahunSekarang WAJIB bulan sungguhan saat ini (dari getBulanTahunAktif()), bukan bulan
+ * yang sedang diproses dalam loop — sama seperti kontrak isMenunggak().
  */
 export function buildRekapRows(
   tagihan: Tagihan[],
@@ -623,45 +631,52 @@ export function buildRekapRows(
   bulanSekarang: number,
   tahunSekarang: number
 ): RekapRow[] {
-  const tagihanMap = new Map(tagihan.map((t) => [t.memberId, t]));
-  const membersAktif = members.filter((m) => m.status === "aktif");
+  const perMember = new Map<string, Tagihan[]>();
+  for (const t of tagihan) {
+    const daftar = perMember.get(t.memberId);
+    if (daftar) daftar.push(t);
+    else perMember.set(t.memberId, [t]);
+  }
 
-  return membersAktif
-    .filter((m) => {
-      if (tagihanMap.has(m.id!)) return true;
-      return isMemberTerdaftarSaatPeriode(m, bulan, tahun);
-    })
-    .map((m) => {
-      const t = tagihanMap.get(m.id!);
-      if (t) {
-        return {
-          nama: t.memberNama,
-          nomorSambungan: t.memberNomorSambungan,
-          dusun: t.memberDusun,
-          rt: t.memberRT,
-          pemakaian: t.pemakaian,
-          total: t.total,
-          status: t.status,
-          bulan: t.bulan,
-          tahun: t.tahun,
-          menunggak: t.status === "belum" && isMenunggak(t.bulan, t.tahun, bulanSekarang, tahunSekarang),
-        };
-      } else {
-        const menunggak = isMenunggak(bulan, tahun, bulanSekarang, tahunSekarang);
-        return {
-          nama: m.nama,
-          nomorSambungan: m.nomorSambungan,
-          dusun: m.dusun ?? "",
-          rt: m.rt ?? "",
-          pemakaian: 0,
-          total: 0,
-          status: "belum" as const,
-          bulan,
-          tahun,
-          menunggak,
-        };
-      }
-    });
+  const barisDokumen = (t: Tagihan): RekapRow => ({
+    nama: t.memberNama,
+    nomorSambungan: t.memberNomorSambungan,
+    dusun: t.memberDusun,
+    rt: t.memberRT,
+    pemakaian: t.pemakaian,
+    total: t.total,
+    status: t.status,
+    bulan: t.bulan,
+    tahun: t.tahun,
+    menunggak: t.status === "belum" && isMenunggak(t.bulan, t.tahun, bulanSekarang, tahunSekarang),
+  });
+
+  const rows: RekapRow[] = [];
+  for (const m of members) {
+    const dokumen = perMember.get(m.id!);
+    if (dokumen) {
+      rows.push(...dokumen.map(barisDokumen));
+      perMember.delete(m.id!);
+    } else if (m.status === "aktif" && isMemberTerdaftarSaatPeriode(m, bulan, tahun)) {
+      rows.push({
+        nama: m.nama,
+        nomorSambungan: m.nomorSambungan,
+        dusun: m.dusun ?? "",
+        rt: m.rt ?? "",
+        pemakaian: 0,
+        total: 0,
+        status: "belum",
+        bulan,
+        tahun,
+        menunggak: isMenunggak(bulan, tahun, bulanSekarang, tahunSekarang),
+        tanpaDokumen: true,
+        fase: getFasePeriodeTagihan(bulan, tahun, bulanSekarang, tahunSekarang),
+      });
+    }
+  }
+  // Dokumen yang pelanggannya tidak ada di daftar tetap dihitung.
+  for (const sisa of perMember.values()) rows.push(...sisa.map(barisDokumen));
+  return rows;
 }
 
 // ─── Nomor Sambungan ─────────────────────────────────────────────────────────

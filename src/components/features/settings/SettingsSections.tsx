@@ -4,6 +4,8 @@
  *   AccountsSection, BackupSection, InfoAppSection, LogoutSection
  * InfoOrganisasiSection → InfoOrganisasiSection.tsx
  */
+import { hariIniLokal } from "@/lib/helpers";
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect, useRef } from "react";
 import { UserCog, Download, Upload, LogOut, Hash, Droplets } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
@@ -74,7 +76,7 @@ export function AccountsSection() {
 export function BackupSection({ showConfirm }: {
   showConfirm: (title: string, msg: string, onConfirm: () => void, destructive?: boolean) => void;
 }) {
-  const { userRole } = useAppStore();
+  const { userRole, settings } = useAppStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importLoading, setImportLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
@@ -87,7 +89,7 @@ export function BackupSection({ showConfirm }: {
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const tanggal = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+      const tanggal = hariIniLokal(); // YYYY-MM-DD menurut jam perangkat
       a.href = url;
       a.download = `airku-backup-${tanggal}.json`;
       document.body.appendChild(a);
@@ -104,6 +106,8 @@ export function BackupSection({ showConfirm }: {
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    // Impor menulis banyak data — ditolak saat aplikasi dikunci.
+    if (settings?.globalLock) { e.target.value = ""; toast.error(PESAN_TERKUNCI); return; }
     const reader = new FileReader();
     reader.onload = async (ev) => {
       try {
@@ -118,10 +122,13 @@ export function BackupSection({ showConfirm }: {
           async () => {
             setImportLoading(true);
             try {
-              await importBackup(data);
+              const hasil = await importBackup(data);
               // v1.8.0 poin 8: catat HANYA jumlah dokumen per koleksi (bukan isi backup); kegagalan log tidak menggagalkan import.
               void catatLogAman("import_backup", detailBackup("import", ringkasBackup(data)), userRole);
-              toast.success(`Import selesai — ${totalDocs} dokumen dipulihkan`);
+              const dilewati = hasil?.tagihanDilewati ?? 0;
+              toast.success(dilewati > 0
+                ? `Import selesai — ${totalDocs - dilewati} dokumen dipulihkan, ${dilewati} tagihan ganda/tidak sah dilewati`
+                : `Import selesai — ${totalDocs} dokumen dipulihkan`);
             }
             catch (err) {
               // v1.8.1 (P1): berkas salah bentuk → pesan jelas dari importBackup (0 penulisan). Galat lain (mis. jaringan
@@ -217,6 +224,7 @@ export function AlokasiNomorSection({ showConfirm }: { showConfirm: (title: stri
   }, 0);
 
   const handleSave = () => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     const val = parseInt(inputAkhir);
     if (isNaN(val) || val < 1) { toast.error("Masukkan angka yang valid"); return; }
     if (val < nomorAktifTerbesar) {

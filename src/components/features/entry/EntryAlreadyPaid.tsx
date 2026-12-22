@@ -3,10 +3,13 @@ import { AlertTriangle, CheckCircle2, Clock, Trash2 } from "lucide-react";
 import { formatRp, formatM3 } from "@/lib/helpers";
 import { Tagihan } from "@/types";
 import Banner from "@/components/ui/Banner";
+import { adalahIuranRata } from "@/lib/tagihan";
 
 interface EntryAlreadyPaidProps {
   sudahAda: Tagihan;
   isAdmin: boolean;
+  /** Admin atau penagih. */
+  isStaff: boolean;
   /** Bulan tagihan ini sudah lewat batas bayar (tampilan saja). */
   menunggak: boolean;
   onHapus: (t: Tagihan) => void;
@@ -17,6 +20,7 @@ interface EntryAlreadyPaidProps {
 export default function EntryAlreadyPaid({
   sudahAda,
   isAdmin,
+  isStaff,
   menunggak,
   onHapus,
   onTandaiLunas,
@@ -26,7 +30,7 @@ export default function EntryAlreadyPaid({
     (sudahAda.tanggalEntry as unknown as { seconds: number })?.seconds * 1000 || 0;
   const isDitagih = sudahAda.status === "belum";
   const lewatBatas = isDitagih && menunggak;
-  const isIuranRata = sudahAda.meterAwal === 0 && sudahAda.meterAkhir === 0;
+  const isIuranRata = adalahIuranRata(sudahAda);
 
   return (
     <div className="col-12">
@@ -51,8 +55,8 @@ export default function EntryAlreadyPaid({
         </div>
       </div>
 
-      {/* Tombol Tandai Lunas — hanya jika status Ditagih dan user admin */}
-      {isDitagih && isAdmin && (
+      {/* Tombol Tandai Lunas — status Ditagih, admin atau penagih */}
+      {isDitagih && isStaff && (
         <button className="btn-success" onClick={() => onTandaiLunas(sudahAda)}>
           <CheckCircle2 size={16} /> Tandai Lunas — Warga Sudah Bayar
         </button>

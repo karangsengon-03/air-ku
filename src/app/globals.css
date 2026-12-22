@@ -642,7 +642,9 @@ input[type="number"].input-num { -moz-appearance: textfield; }
 
 /* Bar simpan melayang di atas bottom nav (total + tombol) */
 .entry-bar {
-  position: sticky; bottom: var(--nav-height); z-index: 10; margin: 4px -12px 0; padding: 12px 16px;
+  /* #app-main sudah berpadding bawah (tinggi nav + 16px) dan posisi sticky dihitung dari dalam padding itu:
+     -16px = tepat di atas nav. Nilai lama (tinggi nav) membuat bar melayang dan menutupi pilihan status. */
+  position: sticky; bottom: -16px; z-index: 10; margin: 4px -12px 0; padding: 12px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   background: var(--color-card); border-top: .5px solid var(--color-border);
 }

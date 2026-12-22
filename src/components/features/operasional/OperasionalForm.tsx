@@ -1,4 +1,6 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
+import { hariIniLokal } from "@/lib/helpers";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ArrowLeft } from "lucide-react";
@@ -17,7 +19,7 @@ interface OperasionalFormProps {
 }
 
 export default function OperasionalForm({ onClose }: OperasionalFormProps) {
-  const { firebaseUser, userRole } = useAppStore();
+  const { firebaseUser, userRole, settings } = useAppStore();
 
   const {
     register,
@@ -31,7 +33,7 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
     defaultValues: {
       label: "",
       nominal: "",
-      tanggal: new Date().toISOString().split("T")[0],
+      tanggal: hariIniLokal(), // tanggal menurut jam perangkat, bukan UTC
     },
   });
 
@@ -49,6 +51,8 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
       setError("nominal", { message: "Nominal harus berupa angka lebih dari 0" });
       return;
     }
+
+    if (settings?.globalLock) { setError("nominal", { message: PESAN_TERKUNCI }); return; }
 
     try {
       const [tahunDate, bulanDate] = data.tanggal.split("-").map(Number);

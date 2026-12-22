@@ -1,4 +1,5 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useMemo, useState } from "react";
 import { Droplets } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
@@ -22,8 +23,9 @@ const isTagihanVirtual = (t: Tagihan) =>
   !!(t as Tagihan & { _virtual?: boolean })._virtual || t.catatan === "belum-dientry";
 
 export default function TagihanView() {
-  const { tagihan, activeBulan, activeTahun, settings, members, userRole, showConfirm } = useAppStore();
-  const isAdmin = userRole?.role === "admin";
+  const { tagihan, activeBulan, activeTahun, settings, members, userRole, showConfirm, tagihanDimuat } = useAppStore();
+  // Menandai lunas: admin dan penagih sama.
+  const isStaff = userRole?.role === "admin" || userRole?.role === "penagih";
   const [filter, setFilter] = useState<FilterStatus>("semua");
   const [search, setSearch] = useState("");
 
@@ -50,7 +52,8 @@ export default function TagihanView() {
     // fase 'lewat-batas' → "Menunggak" + penanda (lihat getStatusTampil di helpers.ts).
     // Pembanding fase tetap bulan SUNGGUHAN sekarang, bukan bulan yang dilihat (fix v1.4.2:
     // membandingkan bulan dengan dirinya sendiri membuat bulan lampau tak pernah menunggak).
-    const virtual: Tagihan[] = faseBulanIni !== "belum-periode"
+    // Selama daftar tagihan belum termuat, jangan anggap semua orang "belum dientry".
+    const virtual: Tagihan[] = faseBulanIni !== "belum-periode" && tagihanDimuat !== false
       ? membersAktif
           .filter((m) => m.id && !tagihanIds.has(m.id))
           // Jangan tampilkan sebagai "belum dientry" jika member belum terdaftar
@@ -96,7 +99,7 @@ export default function TagihanView() {
       return a.memberNama.localeCompare(b.memberNama, "id");
     });
     return combined;
-  }, [tagihan, members, activeBulan, activeTahun, settings, bulanSekarang, tahunSekarang]);
+  }, [tagihan, members, activeBulan, activeTahun, settings, bulanSekarang, tahunSekarang, tagihanDimuat]);
 
   const filtered = allTagihan.filter((t) => {
     if (filter !== "semua" && t.status !== filter) return false;
@@ -155,6 +158,7 @@ export default function TagihanView() {
   };
 
   const handleTandaiLunas = (t: Tagihan) => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     showConfirm(
       "Tandai Lunas",
       `Konfirmasi pembayaran:\n\nPelanggan: ${t.memberNama}\nTagihan: ${formatRp(t.total)}\nBulan: ${MONTHS[t.bulan - 1]} ${t.tahun}\n\nWarga sudah membayar?`,
@@ -236,7 +240,7 @@ export default function TagihanView() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Droplets size={34} />}
-          title={allTagihan.length === 0 ? `Belum ada tagihan untuk ${bulanLabel}.` : "Tidak ada yang sesuai filter."}
+          title={tagihanDimuat === false ? "Memuat tagihan…" : allTagihan.length === 0 ? `Belum ada tagihan untuk ${bulanLabel}.` : "Tidak ada yang sesuai filter."}
         />
       ) : (
         <div className="col-12">
@@ -247,7 +251,7 @@ export default function TagihanView() {
               fase={getFasePeriodeTagihan(t.bulan, t.tahun, bulanSekarang, tahunSekarang)}
               onShare={t.id?.startsWith("virtual-") ? undefined : handleShare}
               onDownload={t.id?.startsWith("virtual-") ? undefined : handleDownload}
-              onTandaiLunas={isAdmin && !t.id?.startsWith("virtual-") ? handleTandaiLunas : undefined}
+              onTandaiLunas={isStaff && !t.id?.startsWith("virtual-") ? handleTandaiLunas : undefined}
             />
           ))}
         </div>

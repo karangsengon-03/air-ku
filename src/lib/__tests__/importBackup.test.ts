@@ -87,8 +87,8 @@ describe("importBackup — berkas lengkap = perilaku lama", () => {
     const nilai = Object.fromEntries(semuaSet().map(([ref, v]) => [(ref as { path: string }).path, v as Berkas]));
     expect(nilai["members/m1"]).toEqual({ nama: "A", createdAt: { __ts: "2026-01-01T00:00:00.000Z" } });
     expect(nilai["members/m2"]).toEqual({ nama: "B" });
-    expect(nilai["tagihan/t1"]).toEqual({ total: 1000, tanggalBayar: { __ts: "2026-09-02T00:00:00.000Z" } });
-    expect(nilai["activityLog/l1"]).toEqual({ ts: { __ts: "2026-09-02T00:00:00.000Z" } });
+    expect(nilai["tagihan/t1"]).toEqual({ total: 1000, tanggalBayar: { __ts: "2026-09-02T00:00:00.000Z" }, dipulihkan: true });
+    expect(nilai["activityLog/l1"]).toEqual({ ts: { __ts: "2026-09-02T00:00:00.000Z" }, dipulihkan: true });
     expect(h.updateDoc).toHaveBeenCalledTimes(1);
     expect(h.updateDoc).toHaveBeenCalledWith({ path: "settings/main" }, { abonemen: 5000 });
     expect(h.setDoc).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe("importBackup — koleksi opsional yang hilang dianggap kosong", () => 
   it("tanpa operasional, activityLog, hargaHistory → tidak melempar; members dan tagihan tertulis; settings dipulihkan", async () => {
     const b = lengkap();
     delete b.operasional; delete b.activityLog; delete b.hargaHistory;
-    await expect(jalankan(b)).resolves.toBeUndefined();
+    await expect(jalankan(b)).resolves.toEqual({ tagihanDilewati: 0 });
     expect(h.batches).toHaveLength(2);
     expect(semuaSet().map(([ref]) => (ref as { path: string }).path)).toEqual(["members/m1", "members/m2", "tagihan/t1"]);
     expect(h.updateDoc).toHaveBeenCalledTimes(1);
@@ -131,7 +131,7 @@ describe("importBackup — koleksi opsional yang hilang dianggap kosong", () => 
   it("nilai null untuk koleksi opsional = kosong (sama dengan tidak ada)", async () => {
     const b = lengkap();
     b.operasional = null; b.activityLog = null; b.hargaHistory = null;
-    await expect(jalankan(b)).resolves.toBeUndefined();
+    await expect(jalankan(b)).resolves.toEqual({ tagihanDilewati: 0 });
     expect(h.batches).toHaveLength(2);
   });
 
@@ -301,9 +301,36 @@ describe("importBackup v1.8.2 — log aktivitas yang sudah ada dilewati (firesto
     expect(semuaSet().map(([r]) => (r as { path: string }).path)).toContain("activityLog/l1");
   });
 
-  it("tanpa log di berkas → getDocs tidak dipanggil", async () => {
+  it("tanpa log di berkas → koleksi activityLog tidak dibaca", async () => {
     const b = lengkap(); b.activityLog = [];
     await jalankan(b);
-    expect(h.getDocs).not.toHaveBeenCalled();
+    expect(h.getDocs).not.toHaveBeenCalledWith({ __col: "activityLog" });
+  });
+});
+
+describe("importBackup — tagihan ganda atau tidak sah tidak dipulihkan", () => {
+  const tagihan = (id: string, memberId: string, total = 1000) => ({ id, memberId, bulan: 9, tahun: 2026, total });
+
+  it("pelanggan+bulan yang sudah ada dengan ID lain dilewati; ID yang sama tetap ditimpa; total negatif dilewati", async () => {
+    h.getDocs.mockResolvedValue({ docs: [{ id: "m1_2026_9", data: () => tagihan("m1_2026_9", "m1") }] });
+    const b = lengkap();
+    b.activityLog = [];
+    b.tagihan = [
+      tagihan("acak", "m1"), // ganda dengan yang di database
+      tagihan("m1_2026_9", "m1"), // dokumen yang sama → ditimpa
+      tagihan("x1", "m2"),
+      tagihan("x2", "m2"), // ganda di dalam berkas
+      tagihan("x3", "m3", -5), // negatif
+    ];
+    await expect(jalankan(b)).resolves.toEqual({ tagihanDilewati: 3 });
+    const tertulis = semuaSet().map(([r]) => (r as { path: string }).path).filter((p) => p.startsWith("tagihan/"));
+    expect(tertulis).toEqual(["tagihan/m1_2026_9", "tagihan/x1"]);
+  });
+
+  it("status kunci di berkas tidak ikut dipulihkan", async () => {
+    const b = lengkap();
+    b.settings = { abonemen: 5000, globalLock: true };
+    await jalankan(b);
+    expect(h.updateDoc).toHaveBeenCalledWith({ path: "settings/main" }, { abonemen: 5000 });
   });
 });

@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { DESA_INFO, YEARS, MONTHS } from "@/lib/constants";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import DialogKeluar from "@/components/features/auth/DialogKeluar";
 import { maskEmail } from "@/lib/masking";
 
@@ -52,6 +53,7 @@ export default function Header({ title }: HeaderProps) {
       async () => {
         try {
           await updateDoc(doc(db, "settings", "main"), { globalLock: willLock });
+          void catatLogAman(willLock ? "global_lock" : "global_unlock", willLock ? "Aplikasi dikunci" : "Kunci aplikasi dibuka", userRole);
           toast.success(willLock ? "Aplikasi berhasil dikunci." : "Kunci dibuka.");
         } catch {
           toast.error("Gagal mengubah status kunci.");

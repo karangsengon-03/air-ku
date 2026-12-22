@@ -1,5 +1,5 @@
 "use client";
-import { formatRp, formatM3, getStatusTagihan } from "@/lib/helpers";
+import { formatRp, formatM3, getStatusTagihan, getStatusTampil } from "@/lib/helpers";
 import { RekapRow } from "@/types";
 import TierPill from "@/components/ui/TierPill";
 
@@ -12,17 +12,19 @@ interface RekapTableProps {
   jumlahBelum: number;
   jumlahDitagih: number;
   jumlahMenunggak: number;
+  jumlahPerluDientry: number;
+  jumlahBelumPeriode: number;
 }
 
 // Daftar baris rekap (gaya prototipe: baris daftar, bukan tabel lebar) — isi kolom sama dengan zip:
 // No · Nama · Nomor · Dusun/RT · Pakai · Tagihan · Status, plus baris total.
 export default function RekapTable({
-  rows, totalM3, totalTerkumpul, totalTagihan, jumlahLunas, jumlahBelum, jumlahDitagih, jumlahMenunggak,
+  rows, totalM3, totalTerkumpul, totalTagihan, jumlahLunas, jumlahBelum, jumlahDitagih, jumlahMenunggak, jumlahPerluDientry, jumlahBelumPeriode,
 }: RekapTableProps) {
   return (
     <div className="card">
       {rows.map((row, idx) => {
-        const tier = getStatusTagihan(row.status, row.menunggak);
+        const tampil = row.tanpaDokumen ? getStatusTampil("belum", false, row.fase ?? "periode") : null;
         return (
           <div key={`${row.nomorSambungan}-${idx}`} className="rk-row">
             <span className="mono" style={{ width: 22, color: "var(--color-txt3)", fontSize: 12, flexShrink: 0 }}>{idx + 1}</span>
@@ -36,7 +38,11 @@ export default function RekapTable({
               <b className="mono" style={{ fontSize: 14, color: "var(--color-txt)" }}>
                 {row.total > 0 ? formatRp(row.total) : <span style={{ color: "var(--color-txt3)" }}>—</span>}
               </b>
-              <TierPill tier={tier} />
+              {tampil ? (
+                <TierPill tier={tampil.tier} label={tampil.label} />
+              ) : (
+                <TierPill tier={getStatusTagihan(row.status, row.menunggak)} />
+              )}
             </div>
           </div>
         );
@@ -51,6 +57,8 @@ export default function RekapTable({
             <span style={{ color: "var(--color-ok-text)", fontWeight: 700 }}>{jumlahLunas} Lunas</span>
             {jumlahDitagih > 0 && <span style={{ color: "var(--color-warn-text)", fontWeight: 700 }}> · {jumlahDitagih} Ditagih</span>}
             {jumlahMenunggak > 0 && <span style={{ color: "var(--color-belum)", fontWeight: 700 }}> · {jumlahMenunggak} Menunggak</span>}
+            {jumlahPerluDientry > 0 && <span style={{ color: "var(--color-warn-text)", fontWeight: 700 }}> · {jumlahPerluDientry} Perlu Dientry</span>}
+            {jumlahBelumPeriode > 0 && <span style={{ color: "var(--color-txt3)", fontWeight: 700 }}> · {jumlahBelumPeriode} Belum Periode</span>}
             {jumlahBelum > 0 && <div>{jumlahBelum} belum dibayar</div>}
           </div>
         </div>

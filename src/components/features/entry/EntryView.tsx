@@ -5,7 +5,9 @@ import { useAppStore } from "@/store/useAppStore";
 import { toast } from "@/lib/toast";
 import { getLastMeter, saveTagihan, getLatestHargaHistoryId, deleteTagihan, updateTagihanStatus } from "@/lib/db";
 import { catatLogAman } from "@/components/features/settings/logAktivitas";
-import { hitungTagihan, formatRp, isMemberTerdaftarSaatPeriode, getBulanTahunAktif, getStatusTagihan, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
+import { KODE_TAGIHAN_GANDA, type InfoMeter } from "@/lib/tagihan";
+import { handleFirebaseError } from "@/lib/firebase-errors";
+import { hitungTagihan, formatRp, formatM3, isMemberTerdaftarSaatPeriode, getBulanTahunAktif, getStatusTagihan, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
 import { Member, Tagihan } from "@/types";
 import MemberSelector from "./MemberSelector";
@@ -35,24 +37,27 @@ const STATUS_OPTIONS: SegOption<StatusEntry>[] = [
 ];
 
 export default function EntryView() {
-  const { settings, activeBulan, activeTahun, userRole, showConfirm, members, tagihan } = useAppStore();
+  const { settings, activeBulan, activeTahun, userRole, showConfirm, members, tagihan, settingsLoaded, tagihanDimuat } = useAppStore();
   const isAdmin = userRole?.role === "admin";
+  // Admin dan penagih sama-sama boleh mencatat tagihan dan menandai lunas; hapus tetap khusus admin.
+  const isStaff = isAdmin || userRole?.role === "penagih";
+  // Jangan simpan sebelum tarif dan daftar tagihan bulan ini benar-benar termuat.
+  const dataBelumSiap = settingsLoaded === false || tagihanDimuat === false;
   const isLocked = settings.globalLock;
   const modePembayaran = settings.modePembayaran ?? "per_member";
 
-  // StatusEntry: ikuti mode global jika bukan per_member
-  const defaultStatus: StatusEntry =
-    modePembayaran === "global_tagihan" ? "belum" : "lunas";
-  const [statusEntry, setStatusEntry] = useState<StatusEntry>(defaultStatus);
+  // Status & mode DITURUNKAN dari pengaturan setiap render: pengaturan yang baru termuat belakangan tetap berlaku.
   const statusIsLocked = modePembayaran !== "per_member"; // jika global, toggle disembunyikan
+  const [pilihanStatus, setStatusEntry] = useState<StatusEntry>("lunas");
+  const statusEntry: StatusEntry = statusIsLocked
+    ? (modePembayaran === "global_tagihan" ? "belum" : "lunas")
+    : pilihanStatus;
 
-  // Mode awal entry: ikuti setting global jika mode = "global", else bebas pilih
-  const defaultMode: EntryMode = settings.modeTarif === "global"
-    ? (settings.modeTarifGlobal === "rata" ? "quickpay" : "meter")
-    : "quickpay";
-
-  const [entryMode, setEntryMode] = useState<EntryMode>(defaultMode);
   const modeIsLocked = settings.modeTarif === "global"; // jika global, toggle disembunyikan
+  const [pilihanMode, setEntryMode] = useState<EntryMode>("quickpay");
+  const entryMode: EntryMode = modeIsLocked
+    ? (settings.modeTarifGlobal === "rata" ? "quickpay" : "meter")
+    : pilihanMode;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [search, setSearch] = useState("");
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
@@ -61,7 +66,7 @@ export default function EntryView() {
   const [meterAkhir, setMeterAkhir] = useState<number | "">("");
   const [meterAwalAuto, setMeterAwalAuto] = useState(false);
   const [loadingMeter, setLoadingMeter] = useState(false);
-  const [lastMeterVal, setLastMeterVal] = useState<number | null>(null); // hanya untuk petunjuk di MeterForm
+  const [infoMeter, setInfoMeter] = useState<InfoMeter | null>(null); // pencatatan meter terakhir (petunjuk di MeterForm)
   const [qpPreset, setQpPreset] = useState<number | null>(null);
   const [qpManual, setQpManual] = useState("");
   const [catatan, setCatatan] = useState("");
@@ -92,7 +97,7 @@ export default function EntryView() {
 
   const meterAwalNum = typeof meterAwal === "number" ? meterAwal : 0;
   const meterAkhirNum = typeof meterAkhir === "number" ? meterAkhir : 0;
-  const meterValid = typeof meterAwal === "number" && typeof meterAkhir === "number" && meterAkhir >= meterAwal;
+  const meterValid = typeof meterAwal === "number" && typeof meterAkhir === "number" && meterAwal >= 0 && meterAkhir >= meterAwal;
   const kalkulasi = meterValid ? hitungTagihan(meterAwalNum, meterAkhirNum, settings) : null;
 
   const bulanLabel = `${MONTHS[activeBulan - 1]} ${activeTahun}`;
@@ -108,9 +113,9 @@ export default function EntryView() {
     setSelectedMember(member);
     setMeterAwal(""); setMeterAkhir(""); setCatatan("");
     setMeterAwalAuto(false); setSudahAda(null); setSavedResult(null);
-    setLastMeterVal(null);
+    setInfoMeter(null);
     setQpPreset(null); setQpManual("");
-    setStatusEntry(modePembayaran === "global_tagihan" ? "belum" : "lunas"); // reset ke default tiap pilih member baru
+    setStatusEntry("lunas"); // reset ke default tiap pilih member baru
 
     const existing = tagihan.find((t) => t.memberId === member.id);
     setSudahAda(existing ?? null);
@@ -121,10 +126,13 @@ export default function EntryView() {
     if (entryMode === "meter") {
       setLoadingMeter(true);
       try {
-        const lastMeter = member.id ? await getLastMeter(member.id, activeBulan, activeTahun) : null;
-        setLastMeterVal(lastMeter);
-        if (lastMeter !== null) { setMeterAwal(lastMeter); setMeterAwalAuto(true); }
-        else { setMeterAwal(member.meterAwalPertama ?? ""); setMeterAwalAuto(false); }
+        const info = member.id ? await getLastMeter(member.id, activeBulan, activeTahun) : null;
+        setInfoMeter(info);
+        if (!info) setMeterAwal(member.meterAwalPertama ?? ""); // belum pernah ditagih
+        else if (info.meter !== null && info.bulanIuranRata === 0) { setMeterAwal(info.meter); setMeterAwalAuto(true); }
+        // Ada bulan iuran rata sesudah pencatatan terakhir: petugas mengisi sendiri agar tidak tertagih dua kali.
+      } catch {
+        toast.error("Meter terakhir gagal diambil — isi meter awal secara manual.");
       } finally {
         setLoadingMeter(false);
         setTimeout(() => meterAkhirRef.current?.focus(), 100);
@@ -132,7 +140,14 @@ export default function EntryView() {
     } else {
       setTimeout(() => qpManualRef.current?.focus(), 100);
     }
-  }, [activeBulan, activeTahun, entryMode, tagihan, modePembayaran, bulanLabel]);
+  }, [activeBulan, activeTahun, entryMode, tagihan, bulanLabel]);
+
+  const handleReset = () => {
+    setStep(1); setSelectedMember(null); setSearch("");
+    setMeterAwal(""); setMeterAkhir(""); setCatatan("");
+    setSudahAda(null); setSavedResult(null); setQpPreset(null); setQpManual("");
+    setInfoMeter(null);
+  };
 
   const handleSimpan = useCallback(async () => {
     if (!selectedMember?.id) return;
@@ -147,9 +162,12 @@ export default function EntryView() {
     if (isQp && !qpValid) { toast.error("Pilih nominal atau ketik 0 untuk pelanggan baru"); return; }
     if (!isQp && !meterValid) return;
     if (isLocked) { toast.error("Aplikasi sedang dikunci"); return; }
-
-    // Hanya admin yang bisa catat tagihan (belum bayar)
-    const statusFinal: "lunas" | "belum" = (!isAdmin && statusEntry === "belum") ? "lunas" : statusEntry;
+    if (!isStaff || dataBelumSiap) { toast.error("Data belum selesai dimuat. Coba lagi sebentar."); return; }
+    if (tagihan.some((t) => t.memberId === selectedMember.id)) {
+      toast.error(`${selectedMember.nama} sudah punya tagihan ${bulanLabel}.`);
+      return;
+    }
+    const statusFinal = statusEntry;
 
     const nominalLabel = isQp
       ? (qpIsZero ? "Rp 0 (pelanggan baru)" : formatRp(totalFinal))
@@ -163,20 +181,25 @@ export default function EntryView() {
     const { bulan: bulanKini, tahun: tahunKini } = getBulanTahunAktif();
     const statusCatat = getStatusTampil("belum", true, getFasePeriodeTagihan(activeBulan, activeTahun, bulanKini, tahunKini)).label.toUpperCase();
 
+    // Angka meter ikut ditampilkan supaya salah catat terlihat sebelum disimpan.
+    const barisMeter = isQp ? "" : `\nMeter: ${meterAwalNum} → ${meterAkhirNum} (${formatM3(kalkulasi?.pemakaian ?? 0)})`;
     const konfirmasiPesan = statusFinal === "lunas"
-      ? `Catat pembayaran LUNAS:\n\nPelanggan: ${selectedMember.nama}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nTagihan akan disimpan dengan status LUNAS.`
-      : `Catat tagihan BELUM BAYAR:\n\nPelanggan: ${selectedMember.nama}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nStatus: ${statusCatat} — tandai lunas saat warga membayar.`;
+      ? `Catat pembayaran LUNAS:\n\nPelanggan: ${selectedMember.nama}${barisMeter}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nTagihan akan disimpan dengan status LUNAS.`
+      : `Catat tagihan BELUM BAYAR:\n\nPelanggan: ${selectedMember.nama}${barisMeter}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nStatus: ${statusCatat} — tandai lunas saat warga membayar.`;
 
-    const hargaHistoryId = await getLatestHargaHistoryId() ?? "default";
     showConfirm(konfirmasiJudul, konfirmasiPesan,
       async () => {
         setSaving(true);
         try {
+          // Transaksi simpan memerlukan server; beri tahu segera bila perangkat offline.
+          if (!navigator.onLine) { toast.error("Tidak ada koneksi internet — entry BELUM tersimpan."); return; }
+          const hargaHistoryId = await getLatestHargaHistoryId() ?? "default";
           await saveTagihan({
             memberId: selectedMember.id!, memberNama: selectedMember.nama,
             memberNomorSambungan: selectedMember.nomorSambungan,
             memberDusun: selectedMember.dusun, memberRT: selectedMember.rt,
             bulan: activeBulan, tahun: activeTahun,
+            jenisEntry: isQp ? "rata" : "meter",
             meterAwal: isQp ? 0 : meterAwalNum, meterAkhir: isQp ? 0 : meterAkhirNum,
             pemakaian: isQp ? 0 : (kalkulasi?.pemakaian ?? 0),
             hargaHistoryId,
@@ -203,12 +226,15 @@ export default function EntryView() {
           });
           setStep(3);
         } catch (err) {
-          console.error(err); toast.error("Gagal menyimpan. Coba lagi.");
+          console.error(err);
+          const code = (err as { code?: string } | null)?.code;
+          if (code === KODE_TAGIHAN_GANDA) { toast.error((err as Error).message); handleReset(); }
+          else toast.error(`Gagal menyimpan — ${handleFirebaseError(err)}`);
         } finally { setSaving(false); }
       });
   }, [selectedMember, entryMode, qpNominal, qpValid, qpIsZero, meterValid, kalkulasi,
     meterAwalNum, meterAkhirNum, activeBulan, activeTahun, bulanLabel, settings, catatan,
-    userRole, showConfirm, isLocked, statusEntry, isAdmin]);
+    userRole, showConfirm, isLocked, statusEntry, isStaff, dataBelumSiap, tagihan]);
 
   const handleHapus = useCallback(async (t: Tagihan) => {
     if (!isAdmin || isLocked) return;
@@ -231,7 +257,7 @@ export default function EntryView() {
   }, [isAdmin, isLocked, showConfirm, bulanLabel, userRole, activeBulan, activeTahun]);
 
   const handleTandaiLunasEntry = useCallback(async (t: Tagihan) => {
-    if (!isAdmin || isLocked) return;
+    if (!isStaff || isLocked) return;
     showConfirm(
       "Tandai Lunas",
       `Konfirmasi pembayaran:\n\nPelanggan: ${t.memberNama}\nTagihan: ${formatRp(t.total)}\nBulan: ${bulanLabel}\n\nWarga sudah membayar?`,
@@ -246,14 +272,8 @@ export default function EntryView() {
         } catch { toast.error("Gagal memperbarui status."); }
       }
     );
-  }, [isAdmin, isLocked, showConfirm, bulanLabel, userRole]);
+  }, [isStaff, isLocked, showConfirm, bulanLabel, userRole]);
 
-  const handleReset = () => {
-    setStep(1); setSelectedMember(null); setSearch("");
-    setMeterAwal(""); setMeterAkhir(""); setCatatan("");
-    setSudahAda(null); setSavedResult(null); setQpPreset(null); setQpManual("");
-    setLastMeterVal(null);
-  };
 
 
   // Hanya untuk tampilan bar simpan; handleSimpan tetap menghitung totalFinal sendiri.
@@ -349,6 +369,7 @@ export default function EntryView() {
             <EntryAlreadyPaid
               sudahAda={sudahAda}
               isAdmin={isAdmin}
+              isStaff={isStaff}
               menunggak={menunggakBulanIni}
               onHapus={handleHapus}
               onTandaiLunas={handleTandaiLunasEntry}
@@ -380,13 +401,13 @@ export default function EntryView() {
                   meterAwal={meterAwal}
                   meterAkhir={meterAkhir}
                   meterAwalAuto={meterAwalAuto}
-                  lastMeter={lastMeterVal}
+                  infoMeter={infoMeter}
                   kalkulasi={kalkulasi}
                   settings={settings}
                   meterAkhirRef={meterAkhirRef}
                   onMeterAwalChange={(v) => { setMeterAwal(v); setMeterAwalAuto(false); }}
                   onMeterAkhirChange={setMeterAkhir}
-                  onUseLastMeter={() => { if (lastMeterVal !== null) { setMeterAwal(lastMeterVal); setMeterAwalAuto(true); } }}
+                  onUseLastMeter={() => { if (infoMeter && infoMeter.meter !== null) { setMeterAwal(infoMeter.meter); setMeterAwalAuto(true); } }}
                 />
               )}
 
@@ -404,7 +425,7 @@ export default function EntryView() {
                   {modePembayaran === "global_lunas" ? "Mode Global: semua entry langsung Lunas" : "Mode Global: semua entry dicatat sebagai Ditagih"}{" "}
                   <span style={{ opacity: 0.75 }}>(ubah di Pengaturan)</span>
                 </Banner>
-              ) : isAdmin ? (
+              ) : (
                 <div className="fld">
                   <span className="fld-label">Status pembayaran</span>
                   <Segmented
@@ -419,10 +440,6 @@ export default function EntryView() {
                       : "Tagihan dicatat dulu — tandai Lunas saat warga membayar."}
                   </p>
                 </div>
-              ) : (
-                <p className="label-sm" style={{ margin: 0, lineHeight: 1.5 }}>
-                  Entry oleh penagih otomatis tercatat <strong>Lunas</strong>.
-                </p>
               )}
 
               {/* Bar simpan: total + tombol Simpan */}
@@ -433,7 +450,7 @@ export default function EntryView() {
                 </div>
                 <button
                   className={`btn-primary${statusEntry === "belum" ? " btn-warn" : ""}`}
-                  disabled={saving || (entryMode === "quickpay" ? !qpValid : !meterValid) || isLocked}
+                  disabled={saving || dataBelumSiap || (entryMode === "quickpay" ? !qpValid : !meterValid) || isLocked}
                   onClick={handleSimpan}
                 >
                   {saving ? (

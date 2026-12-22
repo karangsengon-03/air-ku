@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useState, useEffect, useMemo } from "react";
 import { Info, RefreshCw, ScrollText, SlidersHorizontal, X } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
@@ -42,7 +43,10 @@ export default function LogView() {
     const unsub = listenActivityLog((data) => {
       setLogs(data);
       setLoading(false);
-    }, 500);
+    }, 500, () => {
+      setLoading(false);
+      toast.error("Gagal memuat log aktivitas.");
+    });
     return unsub;
   }, []);
 
