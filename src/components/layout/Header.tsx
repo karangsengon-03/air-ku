@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Sun, Moon, Lock, Unlock, Wifi, WifiOff, ChevronDown, LogOut } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { toast } from "@/lib/toast";
@@ -9,6 +9,7 @@ import { db } from "@/lib/firebase";
 import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import DialogKeluar from "@/components/features/auth/DialogKeluar";
 import { maskEmail } from "@/lib/masking";
+import { buatSapaan } from "@/lib/sapaan";
 
 interface HeaderProps {
   title: string;
@@ -24,12 +25,19 @@ function avatarGradClass(seed: string) {
   return `avatar-grad avatar-g${h % 4}`;
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 11) return "Selamat pagi";
-  if (h < 15) return "Selamat siang";
-  if (h < 18) return "Selamat sore";
-  return "Selamat malam";
+// Sapaan tetap sama selama aplikasi dipakai (tidak berganti tiap pindah menu);
+// berganti saat jamnya pindah, atau saat aplikasi dibuka kembali.
+function useSapaan(nama: string | undefined, peran: Parameters<typeof buatSapaan>[0]["peran"], online: boolean) {
+  const [keadaan, setKeadaan] = useState(() => ({ sekarang: new Date(), acak: Math.random() }));
+  useEffect(() => {
+    const jam = setInterval(() => setKeadaan((k) => ({ ...k, sekarang: new Date() })), 60_000);
+    const dibukaLagi = () => {
+      if (document.visibilityState === "visible") setKeadaan({ sekarang: new Date(), acak: Math.random() });
+    };
+    document.addEventListener("visibilitychange", dibukaLagi);
+    return () => { clearInterval(jam); document.removeEventListener("visibilitychange", dibukaLagi); };
+  }, []);
+  return buatSapaan({ ...keadaan, nama, peran, online });
 }
 
 export default function Header({ title }: HeaderProps) {
@@ -42,6 +50,7 @@ export default function Header({ title }: HeaderProps) {
   const [showPicker, setShowPicker] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const orgName = settings.namaOrganisasi || DESA_INFO.nama;
+  const sapaan = useSapaan(userRole?.nama, userRole?.role, isOnline);
 
   const handleLockToggle = () => {
     const willLock = !settings.globalLock;
@@ -79,9 +88,8 @@ export default function Header({ title }: HeaderProps) {
       padding: "calc(env(safe-area-inset-top, 0px) + var(--space-3)) var(--space-4) var(--space-1)",
       position: "sticky", top: 0, zIndex: 40,
     }}>
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
         <div className="flex-min">
-          <div className="truncate" style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt2)" }}>{greeting()}{userRole?.nama ? `, ${userRole.nama.split(" ")[0]}` : ""}</div>
           <div style={{ fontSize: "min(var(--fs-xl), 5.6vw)", fontWeight: 800, color: "var(--color-txt)", letterSpacing: "-0.3px", lineHeight: 1.25 }}>{title}</div>
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt3)" }}>{orgName}</div>
         </div>
@@ -221,6 +229,10 @@ export default function Header({ title }: HeaderProps) {
           )}
         </div>
       </div>
+      {/* Sapaan: baris sendiri selebar layar di bawah nama menu dan organisasi, boleh dua baris */}
+      <p style={{ margin: 0, padding: "var(--space-2) 0", fontSize: "var(--fs-sm)", fontWeight: 700, lineHeight: 1.4, color: "var(--color-primary-text)" }}>
+        {sapaan}
+      </p>
       {showKeluar && <DialogKeluar onClose={() => setShowKeluar(false)} />}
     </header>
   );
