@@ -9,6 +9,7 @@ import { PAGE_TITLES } from "@/lib/constants";
 import Header from "./Header";
 import BottomNav from "./BottomNav";
 import LockBanner from "./LockBanner";
+import DataBanner from "./DataBanner";
 import LoadingScreen from "./LoadingScreen";
 import { Toaster } from "sonner";
 import Confirm from "@/components/ui/Confirm";
@@ -96,6 +97,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* id="app-shell" → display:flex flex-direction:column height:100svh overflow:hidden */}
       <div id="app-shell">
         <LockBanner />
+        <DataBanner />
         <Header title={title} />
         {/* id="app-main" → flex:1 overflow-y:auto — SATU-SATUNYA area scroll */}
         <main id="app-main">

@@ -20,6 +20,8 @@ export interface Tagihan {
   memberRT: string;
   bulan: number;
   tahun: number;
+  /** 'meter' atau 'rata' (iuran rata, tanpa pembacaan meter). Kosong pada data lama. */
+  jenisEntry?: 'meter' | 'rata';
   meterAwal: number;
   meterAkhir: number;
   pemakaian: number;
@@ -62,4 +64,8 @@ export interface RekapRow {
   menunggak: boolean;
   bulan: number;
   tahun: number;
+  /** true = pelanggan aktif yang belum punya dokumen tagihan bulan ini. */
+  tanpaDokumen?: boolean;
+  /** Fase periode tagihan bulan itu (diisi untuk baris tanpa dokumen). */
+  fase?: 'belum-periode' | 'periode' | 'lewat-batas';
 }

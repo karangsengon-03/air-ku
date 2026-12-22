@@ -1,6 +1,6 @@
 "use client";
 import { useEffect } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 
 export default function GlobalError({
   error,
@@ -14,39 +14,14 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <div
-      style={{
-        minHeight: "100svh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "var(--color-bg)",
-        padding: "24px",
-        gap: "16px",
-        textAlign: "center",
-      }}
-    >
-      <AlertTriangle
-        size={48}
-        style={{ color: "var(--color-belum)", flexShrink: 0 }}
-      />
-      <div>
-        <p
-          style={{
-            fontSize: "18px",
-            fontWeight: 700,
-            color: "var(--color-txt)",
-            marginBottom: "8px",
-          }}
-        >
-          Terjadi Kesalahan
-        </p>
-        <p style={{ fontSize: "14px", color: "var(--color-txt3)", maxWidth: "280px" }}>
-          {error.message || "Aplikasi mengalami error yang tidak terduga."}
-        </p>
+    <div className="stat-page" role="alert">
+      <div className="stat-ill t-red">
+        <AlertTriangle size={52} aria-hidden="true" />
       </div>
-      <button className="btn-primary" style={{ maxWidth: "200px" }} onClick={reset}>
+      <h1>Terjadi Kesalahan</h1>
+      <p>{error.message || "Aplikasi mengalami error yang tidak terduga."}</p>
+      <button className="btn-primary" onClick={reset}>
+        <RefreshCw size={16} aria-hidden="true" />
         Coba Lagi
       </button>
     </div>

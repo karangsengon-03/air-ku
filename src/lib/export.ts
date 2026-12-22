@@ -5,8 +5,39 @@
  */
 
 import { Tagihan, AppSettings, RekapRow } from "@/types";
-import { formatRp, formatM3, formatTanggal } from "@/lib/helpers";
+import { formatRp, formatM3, formatTanggal, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
+import { adalahIuranRata, rincianTagihan } from "@/lib/tagihan";
+
+// ─── Istilah status keluaran (v1.8.1 P5) ──────────────────────────────────────
+// Istilah baku (SPEC §3, §4.3, §16): Lunas · Ditagih · Menunggak · Perlu Dientry · Belum Periode. SEMUA keluaran
+// (PDF, teks WA, Excel) memakai pelabel di bawah — tidak ada lagi variasi tulisan antar-keluaran.
+
+/**
+ * Label status untuk DOKUMEN yang dibaca warga (PDF struk dan teks WA satu tagihan): huruf besar, diturunkan dari
+ * getStatusTampil (+ getFasePeriodeTagihan terhadap tanggal `sekarang`). Akhiran " - BELUM BAYAR" hanya untuk dokumen
+ * yang ADA dan belum lunas (jelas bagi warga). Tagihan turunan UI (catatan "belum-dientry") tak punya dokumen:
+ * BELUM PERIODE (bulan depan / sebelum periode) atau PERLU DIENTRY.
+ */
+export function labelStatusDokumen(
+  tagihan: Pick<Tagihan, "status" | "catatan" | "bulan" | "tahun">,
+  sekarang: Date = new Date()
+): string {
+  const adaDokumen = tagihan.catatan !== "belum-dientry";
+  const fase = getFasePeriodeTagihan(tagihan.bulan, tagihan.tahun, sekarang.getMonth() + 1, sekarang.getFullYear(), sekarang.getDate());
+  const s = getStatusTampil(tagihan.status, adaDokumen, fase);
+  if (s.tier === "lunas") return s.label.toUpperCase();
+  if (adaDokumen) return `${s.label.toUpperCase()} - BELUM BAYAR`;
+  return (s.penanda ?? s.label).toUpperCase();
+}
+
+/** Istilah status satu baris Rekap (PDF Rekap bulanan, PDF Rekap rentang, Excel) — satu sumber untuk ketiganya. */
+export function labelStatusBaris(
+  row: Pick<RekapRow, "status" | "menunggak" | "tanpaDokumen" | "fase">
+): "Lunas" | "Menunggak" | "Ditagih" | "Perlu Dientry" | "Belum Periode" {
+  return row.status === "lunas" ? "Lunas" : row.menunggak ? "Menunggak" : !row.tanpaDokumen ? "Ditagih"
+    : row.fase === "belum-periode" ? "Belum Periode" : "Perlu Dientry";
+}
 
 // ─── Helper format bulan ──────────────────────────────────────────────────────
 
@@ -150,22 +181,25 @@ export async function generatePdfTagihan(
 
   line(true);
 
-  // ── Data meter ───────────────────────────────────────────────────────────────
-  setFont(7, "bold");
-  doc.setTextColor(30, 30, 30);
-  text("DATA METER", margin);
-  y += 4;
+  // ── Data meter (tidak ada untuk iuran rata & tagihan turunan tanpa dokumen) ──
+  const tanpaDokumen = tagihan.catatan === "belum-dientry"; // baris turunan UI: tak ada nominal/meter
+  if (!tanpaDokumen && !adalahIuranRata(tagihan)) {
+    setFont(7, "bold");
+    doc.setTextColor(30, 30, 30);
+    text("DATA METER", margin);
+    y += 4;
 
-  setFont(7);
-  doc.setTextColor(50, 50, 50);
-  rowKv("Meter Awal", formatM3(tagihan.meterAwal));
-  rowKv("Meter Akhir", formatM3(tagihan.meterAkhir));
+    setFont(7);
+    doc.setTextColor(50, 50, 50);
+    rowKv("Meter Awal", formatM3(tagihan.meterAwal));
+    rowKv("Meter Akhir", formatM3(tagihan.meterAkhir));
 
-  setFont(7.5, "bold");
-  doc.setTextColor(3, 105, 161);
-  rowKv("Pemakaian", formatM3(tagihan.pemakaian));
+    setFont(7.5, "bold");
+    doc.setTextColor(3, 105, 161);
+    rowKv("Pemakaian", formatM3(tagihan.pemakaian));
 
-  line(true);
+    line(true);
+  }
 
   // ── Rincian biaya ────────────────────────────────────────────────────────────
   setFont(7, "bold");
@@ -175,20 +209,8 @@ export async function generatePdfTagihan(
 
   setFont(7);
   doc.setTextColor(50, 50, 50);
-  rowKv("Abonemen", formatRp(tagihan.abonemenSnapshot));
-
-  // Blok 1
-  const blok1Label =
-    tagihan.pemakaian <= tagihan.batasBlokSnapshot
-      ? `Pemakaian (${formatM3(tagihan.pemakaian)} × ${formatRp(tagihan.hargaBlok1Snapshot)})`
-      : `Blok 1 (${formatM3(tagihan.batasBlokSnapshot)} × ${formatRp(tagihan.hargaBlok1Snapshot)})`;
-  rowKv(blok1Label, formatRp(tagihan.subtotalBlok1));
-
-  // Blok 2 (hanya jika melebihi batas)
-  if (tagihan.pemakaian > tagihan.batasBlokSnapshot) {
-    const blok2Label = `Blok 2 (${formatM3(tagihan.pemakaian - tagihan.batasBlokSnapshot)} × ${formatRp(tagihan.hargaBlok2Snapshot)})`;
-    rowKv(blok2Label, formatRp(tagihan.subtotalBlok2));
-  }
+  if (tanpaDokumen) rowKv("Nominal", "belum ditentukan");
+  else rincianTagihan(tagihan).forEach((b) => rowKv(b.label, formatRp(b.nominal)));
 
   line();
 
@@ -203,7 +225,7 @@ export async function generatePdfTagihan(
   // ── Status badge ─────────────────────────────────────────────────────────────
   const statusColor: [number, number, number] =
     tagihan.status === "lunas" ? [21, 128, 61] : [185, 28, 28];
-  const statusLabel = tagihan.status === "lunas" ? "LUNAS" : tagihan.catatan === "belum-dientry" ? "BELUM DIENTRY" : "DITAGIH - BELUM BAYAR";
+  const statusLabel = labelStatusDokumen(tagihan);
 
   doc.setFillColor(...statusColor);
   doc.roundedRect(margin, y, contentW, 8, 2, 2, "F");
@@ -213,7 +235,7 @@ export async function generatePdfTagihan(
   y += 12;
 
   // ── Catatan ──────────────────────────────────────────────────────────────────
-  if (tagihan.catatan) {
+  if (tagihan.catatan && !tanpaDokumen) {
     setFont(6.5);
     doc.setTextColor(100, 100, 100);
     text(`Catatan: ${tagihan.catatan}`, margin);
@@ -245,36 +267,33 @@ export function buildWaTextTagihan(
     ``,
     `Yth. *${tagihan.memberNama}*`,
     `No. Sambungan: ${tagihan.memberNomorSambungan}`,
-    ``,
-    `Data Meter`,
-    `• Meter Awal : ${formatM3(tagihan.meterAwal)}`,
-    `• Meter Akhir: ${formatM3(tagihan.meterAkhir)}`,
-    `• Pemakaian  : ${formatM3(tagihan.pemakaian)}`,
-    ``,
-    `Rincian Biaya`,
-    `• Abonemen: ${formatRp(tagihan.abonemenSnapshot)}`,
   ];
 
-  if (tagihan.pemakaian <= tagihan.batasBlokSnapshot) {
-    baris.push(
-      `• Pemakaian: ${formatRp(tagihan.subtotalBlok1)}`
-    );
+  const tanpaDokumen = tagihan.catatan === "belum-dientry";
+  if (tanpaDokumen) {
+    baris.push(``, `Nominal belum ditentukan.`);
   } else {
-    baris.push(
-      `• Blok 1 (≤${tagihan.batasBlokSnapshot}m³): ${formatRp(tagihan.subtotalBlok1)}`,
-      `• Blok 2 (>${tagihan.batasBlokSnapshot}m³): ${formatRp(tagihan.subtotalBlok2)}`
-    );
+    if (!adalahIuranRata(tagihan)) {
+      baris.push(
+        ``,
+        `Data Meter`,
+        `• Meter Awal : ${formatM3(tagihan.meterAwal)}`,
+        `• Meter Akhir: ${formatM3(tagihan.meterAkhir)}`,
+        `• Pemakaian  : ${formatM3(tagihan.pemakaian)}`
+      );
+    }
+    baris.push(``, `Rincian Biaya`, ...rincianTagihan(tagihan).map((b) => `• ${b.label}: ${formatRp(b.nominal)}`));
   }
 
   baris.push(
     ``,
     `*Total: ${formatRp(tagihan.total)}*`,
-    `Status: ${tagihan.status === "lunas" ? "LUNAS" : "BELUM BAYAR"}`,
+    `Status: ${labelStatusDokumen(tagihan)}`,
     ``,
     `No. Tagihan: ${tagihan.nomorTagihan}`
   );
 
-  if (tagihan.catatan) {
+  if (tagihan.catatan && !tanpaDokumen) {
     baris.push(`Catatan: ${tagihan.catatan}`);
   }
 
@@ -473,7 +492,7 @@ export async function downloadPdfRekap(
 
     // Status badge color
     doc.setTextColor(isLunas ? 21 : 185, isLunas ? 128 : 28, isLunas ? 61 : 28);
-    doc.text(isLunas ? "Lunas" : "Belum Bayar", cols.status.x, y);
+    doc.text(labelStatusBaris(row), cols.status.x, y);
     y += 6;
   });
 
@@ -539,6 +558,8 @@ export interface RingkasanBulan {
   jumlahLunas: number;
   jumlahDitagih: number;
   jumlahMenunggak: number;
+  /** Belum ada dokumen tagihan dan belum lewat batas (Perlu Dientry / Belum Periode). */
+  jumlahTanpaTagihan: number;
   totalTerkumpul: number;
   totalTagihan: number;
   totalM3: number;
@@ -566,6 +587,7 @@ export function ringkasPerBulan(rows: RekapRow[]): RingkasanBulan[] {
         jumlahLunas: 0,
         jumlahDitagih: 0,
         jumlahMenunggak: 0,
+        jumlahTanpaTagihan: 0,
         totalTerkumpul: 0,
         totalTagihan: 0,
         totalM3: 0,
@@ -580,6 +602,8 @@ export function ringkasPerBulan(rows: RekapRow[]): RingkasanBulan[] {
       agg.totalTerkumpul += r.total;
     } else if (r.menunggak) {
       agg.jumlahMenunggak++;
+    } else if (r.tanpaDokumen) {
+      agg.jumlahTanpaTagihan++;
     } else {
       agg.jumlahDitagih++;
     }
@@ -675,13 +699,14 @@ export async function downloadPdfRekapRange(
   let y = drawHeader(`Ringkasan Per Bulan — ${scopeLabel}`);
 
   const colsRingkasan = {
-    bulan: { x: margin, w: 46 },
-    pelanggan: { x: margin + 46, w: 34 },
-    lunas: { x: margin + 80, w: 28 },
-    ditagih: { x: margin + 108, w: 28 },
-    menunggak: { x: margin + 136, w: 30 },
-    terkumpul: { x: margin + 166, w: 54 },
-    totalTagihan: { x: margin + 220, w: 54 },
+    bulan: { x: margin, w: 40 },
+    pelanggan: { x: margin + 40, w: 26 },
+    lunas: { x: margin + 66, w: 24 },
+    ditagih: { x: margin + 90, w: 24 },
+    menunggak: { x: margin + 114, w: 28 },
+    tanpaTagihan: { x: margin + 142, w: 30 },
+    terkumpul: { x: margin + 172, w: 50 },
+    totalTagihan: { x: margin + 222, w: 50 },
   };
 
   setFont(7.5, "bold");
@@ -691,6 +716,7 @@ export async function downloadPdfRekapRange(
   doc.text("Lunas", colsRingkasan.lunas.x, y);
   doc.text("Ditagih", colsRingkasan.ditagih.x, y);
   doc.text("Menunggak", colsRingkasan.menunggak.x, y);
+  doc.text("Tanpa Tagihan", colsRingkasan.tanpaTagihan.x, y);
   doc.text("Terkumpul", colsRingkasan.terkumpul.x + colsRingkasan.terkumpul.w, y, { align: "right" });
   doc.text("Total Tagihan", colsRingkasan.totalTagihan.x + colsRingkasan.totalTagihan.w, y, { align: "right" });
   y += 2;
@@ -717,6 +743,8 @@ export async function downloadPdfRekapRange(
     doc.text(String(rb.jumlahDitagih), colsRingkasan.ditagih.x, y);
     doc.setTextColor(185, 28, 28);
     doc.text(String(rb.jumlahMenunggak), colsRingkasan.menunggak.x, y);
+    doc.setTextColor(100, 100, 100);
+    doc.text(String(rb.jumlahTanpaTagihan), colsRingkasan.tanpaTagihan.x, y);
     doc.setTextColor(30, 30, 30);
     doc.text(`Rp ${rb.totalTerkumpul.toLocaleString("id-ID")}`, colsRingkasan.terkumpul.x + colsRingkasan.terkumpul.w, y, { align: "right" });
     doc.text(`Rp ${rb.totalTagihan.toLocaleString("id-ID")}`, colsRingkasan.totalTagihan.x + colsRingkasan.totalTagihan.w, y, { align: "right" });
@@ -807,7 +835,7 @@ export async function downloadPdfRekapRange(
       isLunas ? 128 : row.menunggak ? 28 : 119,
       isLunas ? 61 : row.menunggak ? 28 : 6
     );
-    doc.text(isLunas ? "Lunas" : row.menunggak ? "Menunggak" : "Ditagih", colsDetail.status.x, y);
+    doc.text(labelStatusBaris(row), colsDetail.status.x, y);
     y += 6;
   });
 
@@ -840,31 +868,31 @@ export async function downloadExcelRekap(
   const ringkasan = ringkasPerBulan(rows);
   const wsRingkasan = wb.addWorksheet("Ringkasan");
 
-  wsRingkasan.mergeCells("A1:H1");
+  wsRingkasan.mergeCells("A1:I1");
   wsRingkasan.getCell("A1").value = `${settings.namaOrganisasi || "PAM Desa"} — Ringkasan Rekap ${scopeLabel}`;
   wsRingkasan.getCell("A1").font = { bold: true, size: 13, color: { argb: "FF0369A1" } };
   wsRingkasan.getRow(1).height = 22;
 
   if (settings.desa) {
-    wsRingkasan.mergeCells("A2:H2");
+    wsRingkasan.mergeCells("A2:I2");
     wsRingkasan.getCell("A2").value = `Desa ${settings.desa}${settings.kecamatan ? `, Kec. ${settings.kecamatan}` : ""}`;
     wsRingkasan.getCell("A2").font = { size: 9, color: { argb: "FF505050" } };
   }
 
   const headerRowIdx = settings.desa ? 4 : 3;
   const headerRow = wsRingkasan.getRow(headerRowIdx);
-  headerRow.values = ["Bulan", "Jumlah Pelanggan", "Lunas", "Ditagih", "Menunggak", "Terkumpul", "Total Tagihan", "Total Pemakaian"];
+  headerRow.values = ["Bulan", "Jumlah Pelanggan", "Lunas", "Ditagih", "Menunggak", "Tanpa Tagihan", "Terkumpul", "Total Tagihan", "Total Pemakaian"];
   headerRow.eachCell((cell) => { cell.fill = HEADER_FILL; cell.font = HEADER_FONT; });
   headerRow.height = 20;
 
   ringkasan.forEach((rb) => {
     const row = wsRingkasan.addRow([
-      rb.label, rb.jumlahPelanggan, rb.jumlahLunas, rb.jumlahDitagih, rb.jumlahMenunggak,
+      rb.label, rb.jumlahPelanggan, rb.jumlahLunas, rb.jumlahDitagih, rb.jumlahMenunggak, rb.jumlahTanpaTagihan,
       rb.totalTerkumpul, rb.totalTagihan, rb.totalM3,
     ]);
-    row.getCell(6).numFmt = CURRENCY_FMT;
     row.getCell(7).numFmt = CURRENCY_FMT;
-    row.getCell(8).numFmt = M3_FMT;
+    row.getCell(8).numFmt = CURRENCY_FMT;
+    row.getCell(9).numFmt = M3_FMT;
   });
 
   // Baris total keseluruhan
@@ -873,16 +901,16 @@ export async function downloadExcelRekap(
   const grandM3 = ringkasan.reduce((a, r) => a + r.totalM3, 0);
   const grandPelanggan = ringkasan.reduce((a, r) => a + r.jumlahPelanggan, 0);
   const totalRow = wsRingkasan.addRow([
-    "TOTAL", grandPelanggan, "", "", "", grandTerkumpul, grandTagihan, grandM3,
+    "TOTAL", grandPelanggan, "", "", "", "", grandTerkumpul, grandTagihan, grandM3,
   ]);
   totalRow.eachCell((cell) => { cell.font = { bold: true }; });
-  totalRow.getCell(6).numFmt = CURRENCY_FMT;
   totalRow.getCell(7).numFmt = CURRENCY_FMT;
-  totalRow.getCell(8).numFmt = M3_FMT;
+  totalRow.getCell(8).numFmt = CURRENCY_FMT;
+  totalRow.getCell(9).numFmt = M3_FMT;
 
   wsRingkasan.columns = [
     { width: 18 }, { width: 16 }, { width: 10 }, { width: 10 },
-    { width: 12 }, { width: 18 }, { width: 18 }, { width: 18 },
+    { width: 12 }, { width: 14 }, { width: 18 }, { width: 18 }, { width: 18 },
   ];
   // Freeze header row supaya tetap terlihat saat scroll ke bawah — berguna
   // untuk laporan Keseluruhan yang bisa mencapai puluhan baris ringkasan.
@@ -902,7 +930,7 @@ export async function downloadExcelRekap(
   detailHeaderRow.height = 20;
 
   rows.forEach((row, idx) => {
-    const status = row.status === "lunas" ? "Lunas" : row.menunggak ? "Menunggak" : "Ditagih";
+    const status = labelStatusBaris(row);
     const excelRow = wsDetail.addRow([
       idx + 1, labelBulan(row.bulan, row.tahun), row.nama, row.nomorSambungan,
       row.dusun || "-", row.rt || "-", row.pemakaian, row.total, status,
@@ -911,7 +939,7 @@ export async function downloadExcelRekap(
     excelRow.getCell(8).numFmt = CURRENCY_FMT;
     const statusCell = excelRow.getCell(9);
     const statusColor =
-      row.status === "lunas" ? "FF15803D" : row.menunggak ? "FFB91C1C" : "FFD97706";
+      row.status === "lunas" ? "FF15803D" : row.menunggak ? "FFB91C1C" : status === "Belum Periode" ? "FF64748B" : "FFD97706";
     statusCell.font = { color: { argb: statusColor }, bold: true };
   });
 
@@ -944,7 +972,8 @@ export function buildWaKolektif(
   bulanLabel: string,
   namaOrganisasi: string
 ): string {
-  const belum = rows.filter((r) => r.status === "belum");
+  // Tanpa dokumen dan belum lewat batas bukan "belum membayar": tagihannya belum ada.
+  const belum = rows.filter((r) => r.status === "belum" && (!r.tanpaDokumen || r.menunggak));
   if (belum.length === 0) return "";
 
   const baris = [
@@ -955,7 +984,7 @@ export function buildWaKolektif(
     ``,
     ...belum.map(
       (r, i) =>
-        `${i + 1}. ${r.nama} (${r.nomorSambungan}) — *${formatRp(r.total)}*`
+        `${i + 1}. ${r.nama} (${r.nomorSambungan}) — *${r.tanpaDokumen ? "nominal belum dicatat" : formatRp(r.total)}*`
     ),
     ``,
     `Total: ${belum.length} pelanggan — *${formatRp(belum.reduce((a, r) => a + r.total, 0))}*`,

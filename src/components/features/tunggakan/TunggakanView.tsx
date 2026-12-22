@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { AlertTriangle, CheckCircle2, Share2 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import {
   getAllTagihanEntrySet,
   getTagihanBelumBayarSebelumBulanIni,
-  updateTagihanStatus,
-  saveActivityLog,
+  updateTagihanStatus
 } from "@/lib/db";
-import { formatRp, isMenunggak, getMemberStartPeriode, getBulanTahunAktif } from "@/lib/helpers";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
+import { formatRp, isMenunggak, getMemberStartPeriode, isMemberTerdaftarSaatPeriode, getBulanTahunAktif } from "@/lib/helpers";
 import { shareTagihan } from "@/lib/export";
 import { MONTHS } from "@/lib/constants";
 import { Tagihan } from "@/types";
 import { toast } from "@/lib/toast";
 import TunggakanGroupCard, { TunggakanGroup, groupTunggakan } from "./TunggakanGroupCard";
 import TunggakanSummary from "./TunggakanSummary";
+import TunggakanRekapTahunan from "./TunggakanRekapTahunan";
+import { isTagihanVirtual, susunRencanaLunasSemua } from "./lunasSemua";
+import { jalankanLunasSemua, pesanHasilLunasSemua } from "./jalankanLunasSemua";
+import Banner from "@/components/ui/Banner";
+import EmptyState from "@/components/ui/EmptyState";
 
 export default function TunggakanView() {
   const { settings, activeBulan, activeTahun, firebaseUser, userRole, showConfirm, members, membersLoaded } =
@@ -38,6 +43,9 @@ export default function TunggakanView() {
   // supaya halaman tidak terjebak loading selamanya. Dalam kondisi normal,
   // membersLoaded sudah true dalam hitungan detik dan flag ini tidak terpakai.
   const [forceProceed, setForceProceed] = useState(false);
+  // "Tandai Semua Lunas" sedang berjalan (cegah tekan ganda): ref = gerbang sinkron, state = menonaktifkan tombol.
+  const [sibukLunasSemua, setSibukLunasSemua] = useState(false);
+  const sibukLunasSemuaRef = useRef(false);
 
   useEffect(() => {
     if (!firebaseUser || membersLoaded) return;
@@ -79,16 +87,6 @@ export default function TunggakanView() {
         // 3. Buat virtual entries untuk member yang belum di-entry sama sekali
         const membersAktif = members.filter((m) => m.status === "aktif");
         const virtual: Tagihan[] = [];
-        // FIX v1.4.2: activeBulan di sini adalah batas atas periode yang
-        // DIPILIH pengguna ("Tunggakan s/d [Bulan] [Tahun]"), bukan bulan
-        // sekarang sungguhan. isMenunggak() butuh bulan SEKARANG SUNGGUHAN
-        // sebagai parameter ketiga/keempat — sebelumnya dipanggil dengan
-        // activeBulan di situ juga, sehingga jika pengguna memilih cutoff ke
-        // bulan lampau (mis. Juni, padahal sekarang sudah Agustus), fungsi
-        // ini salah jatuh ke cabang "bulan sama" (bandingkan tanggal-hari-ini
-        // terhadap batas Juni) alih-alih cabang "bulan lampau, selalu true".
-        const menunggakBulanAktif = isMenunggak(activeBulan, activeTahun, bulanSekarangIni, tahunSekarangIni);
-
         // Tentukan range bulan yang perlu dicek: dari bulan terdaftar s/d bulan aktif
         membersAktif.forEach((m) => {
           if (!m.id) return;
@@ -104,12 +102,13 @@ export default function TunggakanView() {
           let b = startBulan;
 
           while (y < activeTahun || (y === activeTahun && b <= activeBulan)) {
-            // Bulan aktif: hanya masuk tunggakan jika sudah lewat batas aman
-            // bulan itu (lihat getBatasMenunggakTanggal di helpers.ts)
-            if (y === activeTahun && b === activeBulan && !menunggakBulanAktif) break;
+            // Tunggakan hanya bulan yang SUDAH lewat batas bayar dilihat dari hari ini — juga bila batas
+            // "s/d" dipilih ke masa depan. Bulan sesudah yang pertama belum lewat batas pasti belum juga.
+            if (!isMenunggak(b, y, bulanSekarangIni, tahunSekarangIni)) break;
 
             const key = `${m.id}-${y}-${b}`;
-            if (!entrySet.has(key)) {
+            // Bulan dalam masa nonaktif tidak ditagih (tunggakan sebelum berhenti tetap ada).
+            if (!entrySet.has(key) && isMemberTerdaftarSaatPeriode(m, b, y)) {
               virtual.push({
                 id: `virtual-${m.id}-${b}-${y}`,
                 memberId: m.id,
@@ -181,11 +180,10 @@ export default function TunggakanView() {
         async () => {
           try {
             await updateTagihanStatus(t.id!, "lunas");
-            await saveActivityLog(
+            void catatLogAman(
               "LUNAS_TUNGGAKAN",
               `${t.memberNama} — ${MONTHS[t.bulan - 1]} ${t.tahun} (${t.nomorTagihan})`,
-              userRole?.email ?? "",
-              userRole?.role ?? ""
+              userRole
             );
             toast.success("Tunggakan ditandai lunas.");
             fetchTunggakan();
@@ -194,6 +192,44 @@ export default function TunggakanView() {
           }
         }
       );
+    },
+    [isLocked, userRole, showConfirm, fetchTunggakan]
+  );
+
+  // v1.8.0 Tahap 2 (SPEC §6): SATU dialog konfirmasi (showConfirm tepat sekali), lalu eksekusi berurutan
+  // dari bulan terlama. Sebelumnya forEach(handleTandaiLunas) memanggil showConfirm per tagihan sehingga
+  // dialog saling menimpa (store hanya punya satu state `confirm`) dan tagihan virtual memicu toast galat.
+  const handleTandaiSemuaLunas = useCallback(
+    (group: TunggakanGroup) => {
+      if (isLocked) { toast.error("Aplikasi terkunci. Hubungi admin."); return; }
+      if (sibukLunasSemuaRef.current) return;
+      const rencana = susunRencanaLunasSemua(group);
+      if (rencana.dokumen.length === 0) {
+        toast.error("Pelanggan ini belum di-entry. Gunakan menu Entry untuk mencatat pembayaran.");
+        return;
+      }
+      showConfirm(rencana.judul, rencana.pesan, async () => {
+        if (sibukLunasSemuaRef.current) return;
+        sibukLunasSemuaRef.current = true;
+        setSibukLunasSemua(true);
+        try {
+          const hasil = await jalankanLunasSemua(rencana, {
+            terkunci: isLocked,
+            userEmail: userRole?.email ?? "",
+            userRole: userRole?.role ?? "",
+          });
+          const pesan = pesanHasilLunasSemua(hasil);
+          if (pesan.tipe === "sukses") toast.success(pesan.teks);
+          else toast.error(pesan.teks);
+        } catch {
+          toast.error("Gagal memperbarui status.");
+        } finally {
+          sibukLunasSemuaRef.current = false;
+          setSibukLunasSemua(false);
+        }
+        // Selalu segarkan daftar: sebagian tagihan mungkin sudah lunas walau proses berhenti di tengah.
+        fetchTunggakan();
+      });
     },
     [isLocked, userRole, showConfirm, fetchTunggakan]
   );
@@ -227,29 +263,28 @@ export default function TunggakanView() {
 
   return (
     <div className="col-12 animate-fade-in-up">
-      {/* Info periode */}
-      <div className="card p-3 mb-4 flex items-center gap-3"
-        style={{ borderLeft: "4px solid var(--color-tunggakan)" }}>
-        <AlertTriangle size={20} style={{ color: "var(--color-tunggakan)", flexShrink: 0 }} />
-        <div>
-          <div className="font-semibold text-sm" style={{ color: "var(--color-tunggakan)" }}>
-            Tunggakan s/d {MONTHS[activeBulan - 1]} {activeTahun}
-          </div>
-          <div className="text-xs mt-0.5" style={{ color: "var(--color-txt3)" }}>
-            {isMenunggak(activeBulan, activeTahun, bulanSekarangIni, tahunSekarangIni)
-              ? "Tagihan belum lunas melewati batas aman bulan ini"
-              : "Tagihan bulan sebelumnya yang belum dilunasi"}
-          </div>
-        </div>
-      </div>
 
-      {/* Stat summary */}
+      {/* Info periode */}
+      <Banner tone="warn" icon={AlertTriangle}>
+        <b>Tunggakan s/d {MONTHS[activeBulan - 1]} {activeTahun}</b>
+        <div style={{ marginTop: 2 }}>
+          {isMenunggak(activeBulan, activeTahun, bulanSekarangIni, tahunSekarangIni)
+            ? "Tagihan belum lunas melewati batas aman bulan ini"
+            : "Tagihan bulan sebelumnya yang belum dilunasi"}
+        </div>
+      </Banner>
+
+      {/* Stat summary + rekap per tahun */}
       {!loading && tunggakan.length > 0 && (
-        <TunggakanSummary
-          totalNominal={totalNominal}
-          totalPelanggan={totalPelanggan}
-          totalBulan={totalBulan}
-        />
+        <>
+          <TunggakanSummary
+            totalNominal={totalNominal}
+            totalPelanggan={totalPelanggan}
+            totalBulan={totalBulan}
+            jumlahPerluDientry={tunggakan.filter(isTagihanVirtual).length}
+          />
+          <TunggakanRekapTahunan list={tunggakan} />
+        </>
       )}
 
       {/* Loading */}
@@ -263,41 +298,37 @@ export default function TunggakanView() {
 
       {/* Empty state */}
       {!loading && tunggakan.length === 0 && (
-        <div className="flex flex-col items-center gap-3 py-12">
-          <CheckCircle2 size={44} style={{ color: "var(--color-lunas)", opacity: 0.7 }} />
-          <p className="text-center font-semibold" style={{ color: "var(--color-lunas)", fontSize: 15 }}>
-            Tidak ada tunggakan!
-          </p>
-          <p className="text-center text-sm" style={{ color: "var(--color-txt3)" }}>
-            Semua pelanggan sudah lunas.
-          </p>
-        </div>
+        <EmptyState
+          icon={<CheckCircle2 size={34} />}
+          title="Tidak ada tunggakan!"
+          description="Semua pelanggan sudah lunas."
+        />
       )}
 
       {/* List grup */}
       {!loading && groups.length > 0 && (
         <>
           {!isViewer && (
-            <button onClick={handleShareKolektif} className="btn-secondary w-full mb-4"
-              style={{ height: 48, fontSize: 13 }}>
-              <Share2 size={14} /> Kirim Daftar Tunggakan ke WA
+            <button type="button" onClick={handleShareKolektif} className="btn-secondary">
+              <Share2 size={15} aria-hidden="true" /> Kirim Daftar Tunggakan ke WA
             </button>
           )}
 
-          <div className="flex flex-col gap-4">
+          <div className="col-10">
             {groups.map((g) => (
               <TunggakanGroupCard
                 key={g.memberId}
                 group={g}
                 isLocked={isLocked || isViewer}
                 onTandaiLunas={handleTandaiLunas}
+                onTandaiSemuaLunas={handleTandaiSemuaLunas}
+                sibuk={sibukLunasSemua}
                 onShare={isViewer ? undefined : handleShare}
               />
             ))}
           </div>
 
-          <button onClick={() => fetchTunggakan()} className="btn-ghost w-full mt-4"
-            style={{ height: 48, fontSize: 13 }}>
+          <button type="button" onClick={() => fetchTunggakan()} className="btn-ghost">
             Perbarui Data
           </button>
         </>

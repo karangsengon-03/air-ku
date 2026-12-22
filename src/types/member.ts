@@ -37,4 +37,14 @@ export interface Member {
    * null otomatis jika status diubah kembali ke aktif (reaktivasi).
    */
   tanggalNonaktif?: FirestoreTs;
+  /**
+   * Masa nonaktif yang sudah berakhir (pelanggan diaktifkan kembali). Bulan DI ANTARA `mulai` dan `selesai`
+   * tidak ditagih; bulan saat berhenti dan saat aktif kembali tetap ditagih. Tunggakan lama tetap ada.
+   */
+  periodeNonaktif?: PeriodeNonaktif[];
+}
+
+export interface PeriodeNonaktif {
+  mulai: FirestoreTs;
+  selesai: FirestoreTs;
 }

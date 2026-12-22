@@ -1,18 +1,22 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { X, AlertCircle } from "lucide-react";
+import { ArrowLeft, AlertCircle, Plus, Trash2 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
-import { saveMember, updateMember, saveActivityLog } from "@/lib/db";
+import { saveMember, updateMember, cekNomorSambunganTerpakai } from "@/lib/db";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import { Member, MemberStatus } from "@/types";
-import { STATUS_LABEL, STATUS_COLOR, STATUS_BG } from "./MemberCard";
+import { STATUS_LABEL } from "./MemberCard";
 import { handleFirebaseError } from "@/lib/firebase-errors";
 import { memberSchema, MemberFormValues } from "@/schemas";
 import { toast } from "@/lib/toast";
 import ModalPortal from "@/components/ui/ModalPortal";
-import { generateNomorList, toDateInputValue } from "@/lib/helpers";
-import { Timestamp, serverTimestamp } from "firebase/firestore";
+import Banner from "@/components/ui/Banner";
+import Segmented from "@/components/ui/Segmented";
+import { generateNomorList, toDateInputValue, hariIniLokal } from "@/lib/helpers";
+import { periksaPeriode, keTimestampPeriode, type PeriodeInput } from "./periodeNonaktif";
+import { Timestamp } from "firebase/firestore";
 
 interface MemberFormProps {
   editTarget: Member | null;
@@ -56,6 +60,15 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
 
   const dusunList = useMemo(() => settings.dusunList || [], [settings.dusunList]);
 
+  // Masa nonaktif yang sudah berlalu — bisa ditambah/dihapus untuk membetulkan data lama.
+  const periodeAwal = useMemo<PeriodeInput[]>(
+    () => (editTarget?.periodeNonaktif ?? []).map((p) => ({ mulai: toDateInputValue(p.mulai), selesai: toDateInputValue(p.selesai) })),
+    [editTarget]
+  );
+  const [periode, setPeriode] = useState<PeriodeInput[]>(periodeAwal);
+  const ubahPeriode = (i: number, bagian: keyof PeriodeInput, nilai: string) =>
+    setPeriode((daftar) => daftar.map((p, j) => (j === i ? { ...p, [bagian]: nilai } : p)));
+
   const {
     register,
     handleSubmit,
@@ -77,10 +90,11 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           meterAwalPertama: "",
           tanggalTerdaftar: toDateInputValue(editTarget.tanggalTerdaftar ?? editTarget.createdAt),
           tanggalNonaktif: toDateInputValue(editTarget.tanggalNonaktif),
+          tanggalAktifKembali: "",
         }
       : {
           nama: "", nomorSambungan: defaultNomor, alamat: "KARANG SENGON", rt: "", dusun: "",
-          status: "aktif", meterAwalPertama: "", tanggalTerdaftar: "", tanggalNonaktif: "",
+          status: "aktif", meterAwalPertama: "", tanggalTerdaftar: "", tanggalNonaktif: "", tanggalAktifKembali: "",
         },
   });
 
@@ -113,8 +127,14 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
     }
 
     try {
-      // Validasi nomor terpakai (sudah dihandle via dropdown disabled, tapi double-check)
-      if (nomorTerpakai.has(data.nomorSambungan.trim())) {
+      if (settings.globalLock) {
+        setError("root", { message: "Aplikasi sedang dikunci. Data tidak disimpan." });
+        return;
+      }
+      // Validasi nomor terpakai: daftar di layar, lalu tanya server (bisa baru dipakai perangkat lain).
+      const nomorBaru = data.nomorSambungan.trim();
+      const nomorBerubah = nomorBaru !== editTarget?.nomorSambungan;
+      if (nomorTerpakai.has(nomorBaru) || (nomorBerubah && (await cekNomorSambunganTerpakai(nomorBaru, editTarget?.id)))) {
         setError("nomorSambungan", {
           message: `Nomor sambungan "${data.nomorSambungan}" sudah digunakan pelanggan lain.`,
         });
@@ -139,6 +159,22 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           data.tanggalNonaktif !== "" &&
           data.tanggalNonaktif !== nilaiNonaktifTersimpan;
 
+        // Masa nonaktif yang akan disimpan: isi daftar, ditambah masa yang baru berakhir bila diaktifkan kembali.
+        const daftarPeriode = [...periode];
+        if (aktifKembali) {
+          if (!data.tanggalNonaktif) {
+            setError("tanggalNonaktif", { message: "Isi sejak kapan pelanggan ini nonaktif" });
+            return;
+          }
+          daftarPeriode.push({ mulai: data.tanggalNonaktif, selesai: data.tanggalAktifKembali || hariIniLokal() });
+        }
+        const galatPeriode = periksaPeriode(daftarPeriode, data.tanggalTerdaftar);
+        if (galatPeriode) {
+          setError("root", { message: galatPeriode });
+          return;
+        }
+        const periodeBerubah = JSON.stringify(daftarPeriode) !== JSON.stringify(periodeAwal);
+
         const updateData: Parameters<typeof updateMember>[1] = {
           // Lapisan kedua penjamin kapital — onChange di input sudah
           // meng-uppercase saat mengetik, tapi .toUpperCase() di sini
@@ -153,6 +189,7 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           // Koreksi manual tanggal terdaftar — hanya dikirim jika diisi, agar
           // tidak menimpa nilai yang sudah ada dengan string kosong.
           ...(data.tanggalTerdaftar ? { tanggalTerdaftar: Timestamp.fromDate(new Date(data.tanggalTerdaftar)) } : {}),
+          ...(periodeBerubah ? { periodeNonaktif: keTimestampPeriode(daftarPeriode) } : {}),
         };
 
         if (berhentiSekarang) {
@@ -161,12 +198,9 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
             data.tanggalNonaktif ? new Date(data.tanggalNonaktif) : new Date()
           );
         } else if (aktifKembali) {
-          // Reaktivasi — bersihkan tanggal nonaktif, dan tanggalTerdaftar mengikuti
-          // tanggal reaktivasi ini (kecuali admin sudah isi manual di atas).
+          // Reaktivasi — tanggal terdaftar TIDAK diubah, jadi tunggakan lama tetap ditagih;
+          // bulan selama nonaktif dikecualikan lewat periodeNonaktif.
           updateData.tanggalNonaktif = null;
-          if (!data.tanggalTerdaftar) {
-            updateData.tanggalTerdaftar = serverTimestamp();
-          }
         } else if (koreksiTanggalNonaktif) {
           // Status tetap nonaktif/pindah, admin cuma mengoreksi tanggalnya —
           // FIX v1.4.1: sebelumnya cabang ini tidak ada sama sekali, jadi
@@ -177,7 +211,7 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
         }
 
         await updateMember(editTarget.id!, updateData);
-        await saveActivityLog(
+        void catatLogAman(
           "edit_member",
           `Edit pelanggan: ${data.nama.trim().toUpperCase()} (${data.nomorSambungan})` +
             (berhentiSekarang
@@ -188,7 +222,7 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
                   ? ` — koreksi tanggal nonaktif`
                   : ""),
           // SAFE: AppShell memastikan firebaseUser tidak null sebelum render komponen ini
-          firebaseUser!.email!, userRole!.role
+          { email: firebaseUser!.email!, role: userRole!.role }
         );
         toast.success("Data pelanggan diperbarui.");
       } else {
@@ -205,11 +239,11 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
           createdBy: firebaseUser!.email!,
           tanggalTerdaftar: data.tanggalTerdaftar ? new Date(data.tanggalTerdaftar) : undefined,
         });
-        await saveActivityLog(
+        void catatLogAman(
           "tambah_member",
           `Tambah pelanggan baru: ${data.nama.trim().toUpperCase()} (${data.nomorSambungan})`,
           // SAFE: AppShell memastikan firebaseUser tidak null sebelum render komponen ini
-          firebaseUser!.email!, userRole!.role
+          { email: firebaseUser!.email!, role: userRole!.role }
         );
         toast.success("Pelanggan baru berhasil ditambahkan.");
       }
@@ -220,206 +254,225 @@ export default function MemberForm({ editTarget, onClose }: MemberFormProps) {
     }
   };
 
+  const STATUS_OPTIONS = (["aktif", "nonaktif", "pindah"] as MemberStatus[]).map((s) => ({ key: s, label: STATUS_LABEL[s] }));
+
   return (
     <ModalPortal>
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 200,
-        display: "flex", alignItems: "flex-start", justifyContent: "center",
-        overflowY: "auto", padding: "40px 16px 40px",
-      }}
-    >
-      <div
-        className="card animate-fade-in-up"
-        onClick={(e) => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 480, borderRadius: 20, padding: "20px 20px 28px" }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <div style={{ fontWeight: 800, fontSize: 17 }}>
-            {editTarget ? "Edit Pelanggan" : "Tambah Pelanggan Baru"}
-          </div>
-          <button className="btn-ghost" style={{ padding: 8 }} onClick={onClose} aria-label="Tutup form">
-            <X size={20} />
+      {/* Form layar penuh (gaya prototipe: halaman dengan tombol kembali) */}
+      <div className="form-page" role="dialog" aria-modal="true" aria-labelledby="member-form-title">
+        <div className="form-page-top">
+          <button type="button" className="form-page-back" onClick={onClose} aria-label="Tutup form">
+            <ArrowLeft size={22} aria-hidden="true" />
           </button>
+          <h2 id="member-form-title" className="form-page-title">
+            {editTarget ? "Edit Pelanggan" : "Tambah Pelanggan Baru"}
+          </h2>
         </div>
 
         {/* #8 Fix: semua label form menggunakan <label htmlFor> bukan <div> */}
-        <form onSubmit={handleSubmit(onSubmit)} noValidate style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="form-page-form">
+          <div className="form-page-body">
+            <div className="form-page-inner">
 
-          {/* Nama — dipaksa huruf besar (kapital) baik saat mengetik maupun
-              saat tersimpan, supaya data pelanggan konsisten rapi. onChange
-              custom ini menimpa onChange bawaan dari register("nama") di
-              spread sebelumnya (urutan prop JSX: yang ditulis belakangan
-              menang) — sengaja, supaya kita bisa transformasi nilainya
-              sebelum diteruskan ke RHF. shouldValidate/shouldDirty dijaga
-              true supaya validasi & status form tetap berjalan normal. */}
-          <div>
-            <label htmlFor="member-nama" className="section-label">Nama Lengkap *</label>
-            <input id="member-nama" className="input-field" placeholder="Nama pelanggan"
-              {...register("nama")}
-              onChange={(e) => setValue("nama", e.target.value.toUpperCase(), { shouldValidate: true, shouldDirty: true })} />
-            {errors.nama && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.nama.message}</p>}
-          </div>
-
-          {/* Nomor Sambungan — dropdown */}
-          <div>
-            <label htmlFor="member-nomor" className="section-label">Nomor Sambungan *</label>
-            {nomorHabis ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderRadius: 10, border: "1px solid var(--color-belum)", background: "rgba(185,28,28,0.07)", color: "var(--color-belum)", fontSize: 13 }}>
-                <AlertCircle size={15} style={{ flexShrink: 0 }} />
-                Semua nomor 001–{String(nomorAkhir).padStart(3, "0")} sudah terpakai. Tambah alokasi di Pengaturan.
+              {/* Nama — dipaksa huruf besar (kapital) baik saat mengetik maupun
+                  saat tersimpan, supaya data pelanggan konsisten rapi. onChange
+                  custom ini menimpa onChange bawaan dari register("nama") di
+                  spread sebelumnya (urutan prop JSX: yang ditulis belakangan
+                  menang) — sengaja, supaya kita bisa transformasi nilainya
+                  sebelum diteruskan ke RHF. shouldValidate/shouldDirty dijaga
+                  true supaya validasi & status form tetap berjalan normal. */}
+              <div className="fld">
+                <label htmlFor="member-nama" className="fld-label">Nama Lengkap *</label>
+                <input id="member-nama" className={`input-field${errors.nama ? " bad" : ""}`} placeholder="Nama pelanggan"
+                  {...register("nama")}
+                  onChange={(e) => setValue("nama", e.target.value.toUpperCase(), { shouldValidate: true, shouldDirty: true })} />
+                {errors.nama && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.nama.message}</div>}
               </div>
-            ) : (
-              <select id="member-nomor" className="input-field mono" style={{ cursor: "pointer" }}
-                {...register("nomorSambungan")}>
-                {nomorList.map((n) => {
-                  const terpakai = nomorTerpakai.has(n);
-                  const isSelf = n === editTarget?.nomorSambungan;
-                  return (
-                    <option key={n} value={n} disabled={terpakai && !isSelf}>
-                      {n}{terpakai && !isSelf ? " (terpakai)" : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            )}
-            {errors.nomorSambungan && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.nomorSambungan.message}</p>}
-          </div>
 
-          {/* Dusun */}
-          <div>
-            <label htmlFor="member-dusun" className="section-label">Dusun *</label>
-            {dusunList.length > 0 ? (
-              <select id="member-dusun" className="input-field" style={{ cursor: "pointer" }}
-                {...register("dusun")}
-                onChange={(e) => { setValue("dusun", e.target.value); setValue("rt", ""); }}>
-                <option value="">-- Pilih Dusun --</option>
-                {dusunList.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            ) : (
-              <input id="member-dusun" className="input-field" placeholder="Nama dusun"
-                {...register("dusun")} />
-            )}
-            {errors.dusun && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.dusun.message}</p>}
-          </div>
-
-          {/* RT */}
-          <div>
-            <label htmlFor="member-rt" className="section-label">RT</label>
-            <select id="member-rt" className="input-field" style={{ cursor: "pointer" }}
-              {...register("rt")}>
-              <option value="">-- Pilih RT --</option>
-              {rtList.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-
-          {/* Alamat */}
-          <div>
-            <label htmlFor="member-alamat" className="section-label">Alamat</label>
-            <textarea id="member-alamat" className="input-field"
-              style={{ height: "auto", paddingTop: 14, paddingBottom: 14, resize: "none", minHeight: 80 }}
-              placeholder="Alamat lengkap"
-              rows={2}
-              {...register("alamat")} />
-          </div>
-
-          {/* Tanggal Terdaftar — opsional, default waktu submit jika kosong */}
-          <div>
-            <label htmlFor="member-tanggal-terdaftar" className="section-label">
-              Tanggal Terdaftar {editTarget && <span style={{ fontWeight: 400, color: "var(--color-txt3)" }}>(kosongkan jika tidak ingin mengubah)</span>}
-            </label>
-            <input id="member-tanggal-terdaftar" type="date" className="input-field mono"
-              {...register("tanggalTerdaftar")} />
-            <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-              {editTarget
-                ? "Menentukan sejak bulan apa pelanggan ini wajib ditagih. Ubah hanya jika data awal salah input."
-                : "Kosongkan untuk memakai tanggal hari ini. Isi manual jika pelanggan sudah lebih dulu berlangganan sebelum didata di aplikasi."}
-            </div>
-          </div>
-
-          {/* Meter Awal (hanya saat tambah) */}
-          {!editTarget && (
-            <div>
-              <label htmlFor="member-meter-awal" className="section-label">Meter Awal Pertama (m³) *</label>
-              <input id="member-meter-awal" className="input-field mono" inputMode="numeric"
-                placeholder="Angka meter saat pemasangan"
-                {...register("meterAwalPertama")} />
-              {errors.meterAwalPertama && (
-                <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.meterAwalPertama.message}</p>
-              )}
-              <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-                Digunakan sebagai meter awal bulan pertama entry.
-              </div>
-            </div>
-          )}
-
-          {/* Status (hanya saat edit) */}
-          {editTarget && (
-            <div>
-              <div className="section-label" id="member-status-label">Status</div>
-              <div className="row-10" role="group" aria-labelledby="member-status-label">
-                {(["aktif", "nonaktif", "pindah"] as MemberStatus[]).map((s) => (
-                  <button type="button" key={s} onClick={() => setValue("status", s)} style={{
-                    flex: 1, height: 48, borderRadius: 8, fontWeight: 600, fontSize: 13,
-                    cursor: "pointer", border: "1.5px solid",
-                    borderColor: watchedStatus === s ? STATUS_COLOR[s] : "var(--color-border)",
-                    background: watchedStatus === s ? STATUS_BG[s] : "transparent",
-                    color: watchedStatus === s ? STATUS_COLOR[s] : "var(--color-txt3)",
-                  }}>
-                    {STATUS_LABEL[s]}
-                  </button>
-                ))}
-              </div>
-              {watchedStatus === "aktif" && editTarget.status !== "aktif" && (
-                <div style={{ fontSize: 13, color: "var(--color-lunas)", marginTop: 8 }}>
-                  Akan diaktifkan kembali sejak tanggal hari ini (atau tanggal terdaftar di atas jika diisi). Riwayat tunggakan selama nonaktif tidak akan dihitung.
+              {/* Dusun + RT berdampingan */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {/* Dusun */}
+                <div className="fld" style={{ minWidth: 0 }}>
+                  <label htmlFor="member-dusun" className="fld-label">Dusun *</label>
+                  {dusunList.length > 0 ? (
+                    <select id="member-dusun" className={`input-field${errors.dusun ? " bad" : ""}`} style={{ cursor: "pointer" }}
+                      {...register("dusun")}
+                      onChange={(e) => { setValue("dusun", e.target.value); setValue("rt", ""); }}>
+                      <option value="">-- Pilih Dusun --</option>
+                      {dusunList.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  ) : (
+                    <input id="member-dusun" className={`input-field${errors.dusun ? " bad" : ""}`} placeholder="Nama dusun"
+                      {...register("dusun")} />
+                  )}
                 </div>
-              )}
-              {watchedStatus !== "aktif" && (
-                <div style={{ marginTop: 12 }}>
-                  <label htmlFor="member-tanggal-nonaktif" className="section-label">
-                    Tanggal {STATUS_LABEL[watchedStatus]}
-                  </label>
-                  <input id="member-tanggal-nonaktif" type="date" className="input-field mono"
-                    {...register("tanggalNonaktif")} />
-                  <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-                    {editTarget.status === watchedStatus
-                      // Status TIDAK berubah — field ini pre-filled dari data
-                      // tersimpan (lihat defaultValues). Mengosongkannya berarti
-                      // "tidak ingin mengubah", bukan "pakai hari ini" — supaya
-                      // penghapusan tidak sengaja tidak menimpa tanggal yang
-                      // sudah benar dengan tanggal hari ini.
-                      ? "Kosongkan jika tidak ingin mengubah tanggal yang sudah tersimpan. Isi untuk mengoreksi jika data awal salah input."
-                      : "Kosongkan untuk memakai tanggal hari ini. Pelanggan tidak akan ditagih lagi mulai bulan setelah tanggal ini. Status ini tidak permanen — bisa diaktifkan kembali kapan saja."}
+
+                {/* RT */}
+                <div className="fld" style={{ minWidth: 0 }}>
+                  <label htmlFor="member-rt" className="fld-label">RT</label>
+                  <select id="member-rt" className="input-field" style={{ cursor: "pointer" }}
+                    {...register("rt")}>
+                    <option value="">-- Pilih RT --</option>
+                    {rtList.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </div>
+              </div>
+              {errors.dusun && <div className="field-err" style={{ marginTop: -6 }}><AlertCircle size={14} aria-hidden="true" />{errors.dusun.message}</div>}
+
+              {/* Nomor Sambungan — dropdown */}
+              <div className="fld">
+                <label htmlFor="member-nomor" className="fld-label">Nomor Sambungan *</label>
+                {nomorHabis ? (
+                  <Banner tone="danger" icon={AlertCircle}>
+                    Semua nomor 001–{String(nomorAkhir).padStart(3, "0")} sudah terpakai. Tambah alokasi di Pengaturan.
+                  </Banner>
+                ) : (
+                  <select id="member-nomor" className={`input-field mono${errors.nomorSambungan ? " bad" : ""}`} style={{ cursor: "pointer" }}
+                    {...register("nomorSambungan")}>
+                    {nomorList.map((n) => {
+                      const terpakai = nomorTerpakai.has(n);
+                      const isSelf = n === editTarget?.nomorSambungan;
+                      return (
+                        <option key={n} value={n} disabled={terpakai && !isSelf}>
+                          {n}{terpakai && !isSelf ? " (terpakai)" : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+                {errors.nomorSambungan && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.nomorSambungan.message}</div>}
+              </div>
+
+              {/* Alamat */}
+              <div className="fld">
+                <label htmlFor="member-alamat" className="fld-label">Alamat</label>
+                <textarea id="member-alamat" className="input-field"
+                  style={{ height: "auto", paddingTop: 14, paddingBottom: 14, resize: "none", minHeight: 80 }}
+                  placeholder="Alamat lengkap"
+                  rows={2}
+                  {...register("alamat")} />
+              </div>
+
+              {/* Tanggal Terdaftar — opsional, default waktu submit jika kosong */}
+              <div className="fld">
+                <label htmlFor="member-tanggal-terdaftar" className="fld-label">
+                  Tanggal Terdaftar {editTarget && <span style={{ fontWeight: 400, color: "var(--color-txt3)" }}>(kosongkan jika tidak ingin mengubah)</span>}
+                </label>
+                <input id="member-tanggal-terdaftar" type="date" className="input-field mono"
+                  {...register("tanggalTerdaftar")} />
+                <div className="label-sm">
+                  {editTarget
+                    ? "Menentukan sejak bulan apa pelanggan ini wajib ditagih. Ubah hanya jika data awal salah input."
+                    : "Kosongkan untuk memakai tanggal hari ini. Isi manual jika pelanggan sudah lebih dulu berlangganan sebelum didata di aplikasi."}
+                </div>
+              </div>
+
+              {/* Meter Awal (hanya saat tambah) */}
+              {!editTarget && (
+                <div className="fld">
+                  <label htmlFor="member-meter-awal" className="fld-label">Meter Awal Pertama (m³) *</label>
+                  <input id="member-meter-awal" className={`input-field mono${errors.meterAwalPertama ? " bad" : ""}`} inputMode="numeric"
+                    placeholder="Angka meter saat pemasangan"
+                    {...register("meterAwalPertama")} />
+                  {errors.meterAwalPertama && (
+                    <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.meterAwalPertama.message}</div>
+                  )}
+                  <div className="label-sm">
+                    Digunakan sebagai meter awal bulan pertama entry.
                   </div>
                 </div>
               )}
-            </div>
-          )}
 
-          {/* Root Error */}
-          {errors.root && (
-            <div style={{
-              background: "rgba(185,28,28,0.1)", border: "1px solid var(--color-belum)",
-              borderRadius: 8, padding: "10px 14px", fontSize: 13, color: "var(--color-belum)",
-            }}>
-              {errors.root.message}
+              {/* Status (hanya saat edit) */}
+              {editTarget && (
+                <div className="fld">
+                  <span className="fld-label" id="member-status-label">Status</span>
+                  <Segmented
+                    options={STATUS_OPTIONS}
+                    value={watchedStatus}
+                    onChange={(s) => setValue("status", s)}
+                    ariaLabel="Status pelanggan"
+                  />
+                  {watchedStatus === "aktif" && editTarget.status !== "aktif" && (
+                    <>
+                      <div className="hint-ok" style={{ alignItems: "flex-start" }}>
+                        Tunggakan sebelum nonaktif tetap ditagih. Bulan di antara dua tanggal di bawah tidak ditagih.
+                      </div>
+                      <div className="fld" style={{ marginTop: 6 }}>
+                        <label htmlFor="member-nonaktif-sejak" className="fld-label">Nonaktif sejak *</label>
+                        <input id="member-nonaktif-sejak" type="date" className={`input-field mono${errors.tanggalNonaktif ? " bad" : ""}`}
+                          {...register("tanggalNonaktif")} />
+                        {errors.tanggalNonaktif && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.tanggalNonaktif.message}</div>}
+                      </div>
+                      <div className="fld" style={{ marginTop: 6 }}>
+                        <label htmlFor="member-aktif-kembali" className="fld-label">Aktif kembali sejak</label>
+                        <input id="member-aktif-kembali" type="date" className="input-field mono" {...register("tanggalAktifKembali")} />
+                        <div className="label-sm">Kosongkan untuk memakai tanggal hari ini.</div>
+                      </div>
+                    </>
+                  )}
+                  {watchedStatus !== "aktif" && (
+                    <div className="fld" style={{ marginTop: 6 }}>
+                      <label htmlFor="member-tanggal-nonaktif" className="fld-label">
+                        Tanggal {STATUS_LABEL[watchedStatus]}
+                      </label>
+                      <input id="member-tanggal-nonaktif" type="date" className="input-field mono"
+                        {...register("tanggalNonaktif")} />
+                      <div className="label-sm">
+                        {editTarget.status === watchedStatus
+                          // Status TIDAK berubah — field ini pre-filled dari data
+                          // tersimpan (lihat defaultValues). Mengosongkannya berarti
+                          // "tidak ingin mengubah", bukan "pakai hari ini" — supaya
+                          // penghapusan tidak sengaja tidak menimpa tanggal yang
+                          // sudah benar dengan tanggal hari ini.
+                          ? "Kosongkan jika tidak ingin mengubah tanggal yang sudah tersimpan. Isi untuk mengoreksi jika data awal salah input."
+                          : "Kosongkan untuk memakai tanggal hari ini. Pelanggan tidak akan ditagih lagi mulai bulan setelah tanggal ini. Status ini tidak permanen — bisa diaktifkan kembali kapan saja."}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Riwayat masa nonaktif (saat edit) */}
+              {editTarget && (
+                <div className="fld">
+                  <span className="fld-label">Riwayat masa nonaktif (tidak ditagih)</span>
+                  {periode.map((p, i) => (
+                    <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                      <input type="date" className="input-field mono" aria-label={`Masa nonaktif ${i + 1} mulai`}
+                        value={p.mulai} onChange={(e) => ubahPeriode(i, "mulai", e.target.value)} />
+                      <input type="date" className="input-field mono" aria-label={`Masa nonaktif ${i + 1} selesai`}
+                        value={p.selesai} onChange={(e) => ubahPeriode(i, "selesai", e.target.value)} />
+                      <button type="button" className="btn-ghost" aria-label={`Hapus masa nonaktif ${i + 1}`}
+                        onClick={() => setPeriode((d) => d.filter((_, j) => j !== i))}>
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setPeriode((d) => [...d, { mulai: "", selesai: "" }])}>
+                    <Plus size={15} aria-hidden="true" /> Tambah masa nonaktif
+                  </button>
+                </div>
+              )}
+
+              {/* Root Error */}
+              {errors.root && <Banner tone="danger">{errors.root.message}</Banner>}
             </div>
-          )}
+          </div>
 
           {/* Actions */}
-          <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
-            <button type="button" className="btn-secondary" style={{ flex: 1, height: 48 }} onClick={onClose}>
-              Batal
-            </button>
-            <button type="submit" className="btn-primary" style={{ flex: 2, height: 48 }} disabled={isSubmitting}>
-              {isSubmitting ? "Menyimpan…" : editTarget ? "Simpan Perubahan" : "Tambah Pelanggan"}
-            </button>
+          <div className="form-page-bar">
+            <div>
+              <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={onClose}>
+                Batal
+              </button>
+              <button type="submit" className="btn-primary" style={{ flex: 2 }} disabled={isSubmitting}>
+                {isSubmitting ? "Menyimpan…" : editTarget ? "Simpan Perubahan" : "Tambah Pelanggan"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
-    </div>
     </ModalPortal>
   );
 }

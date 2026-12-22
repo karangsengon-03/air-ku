@@ -7,7 +7,8 @@ import {
   ClipboardCheck, Trash, RotateCcw,
 } from "lucide-react";
 import { Timestamp } from "firebase/firestore";
-import { ActivityLog, FirestoreTs } from "@/types";
+import { ActivityLog, FirestoreTs, Role } from "@/types";
+import RolePill from "@/components/features/settings/RolePill";
 
 // ── Icon map
 const ICON_MAP: Record<string, React.FC<LucideProps>> = {
@@ -16,17 +17,26 @@ const ICON_MAP: Record<string, React.FC<LucideProps>> = {
   ClipboardCheck, Trash, RotateCcw,
 };
 
-function ActionIcon({ name, color }: { name: string; color: string }) {
+function ActionIcon({ name }: { name: string }) {
   const Icon = ICON_MAP[name] ?? FileText;
-  return <Icon size={16} style={{ color, flexShrink: 0 }} />;
+  return <Icon size={16} aria-hidden="true" />;
 }
+
+// Warna aksi (ACTION_META.color) → tone chip ikon (kelas .set-chip.t-*). Hanya tampilan.
+const TONE_BY_COLOR: Record<string, string> = {
+  "var(--color-lunas)": " t-green",
+  "var(--color-tunggakan)": " t-amber",
+  "var(--color-belum)": " t-red",
+  "var(--color-txt3)": " t-slate",
+};
 
 // ── Action metadata
 // PENTING: setiap action string yang dikirim ke saveActivityLog() di manapun
 // dalam kode HARUS punya entri di sini. Jika tidak, getActionMeta() akan
 // fallback menampilkan nama action mentah (mis. "entry_tagihan") ke pengguna,
 // yang terlihat tidak rapi dibanding label lain seperti "Edit Pelanggan".
-export const ACTION_META: Record<string, { label: string; icon: string; color: string }> = {
+// `usang`: aksi yang tidak lagi dihasilkan kode (entri log lama tetap tampil rapi, tetapi tidak ditawarkan di filter "Jenis Aksi").
+export const ACTION_META: Record<string, { label: string; icon: string; color: string; usang?: boolean }> = {
   tambah_member: { label: "Tambah Pelanggan", icon: "UserPlus", color: "var(--color-lunas)" },
   edit_member: { label: "Edit Pelanggan", icon: "Pencil", color: "var(--color-primary)" },
   hapus_member: { label: "Hapus Pelanggan", icon: "UserMinus", color: "var(--color-belum)" },
@@ -50,6 +60,13 @@ export const ACTION_META: Record<string, { label: string; icon: string; color: s
   LUNAS_TUNGGAKAN: { label: "Lunas Tunggakan", icon: "CheckCircle2", color: "var(--color-lunas)" },
   ubah_tarif: { label: "Ubah Tarif", icon: "Settings", color: "var(--color-primary)" },
   ubah_alokasi_nomor: { label: "Ubah Alokasi Nomor", icon: "Settings", color: "var(--color-primary)" },
+  // ── v1.8.0 (poin 8): aksi Pengaturan/Backup yang kini dicatat ke Log Aktivitas.
+  // v1.8.1 (P4): pengaturan "Mode tunggakan" dihapus. Entri LAMA (retensi 30 hari) tetap tampil benar; tak ada entri baru.
+  ubah_mode_tunggakan: { label: "Ubah Mode Tunggakan", icon: "Settings", color: "var(--color-primary)", usang: true },
+  ubah_dusun_rt: { label: "Ubah Dusun dan RT", icon: "Settings", color: "var(--color-primary)" },
+  ubah_info_organisasi: { label: "Ubah Info Organisasi", icon: "Settings", color: "var(--color-primary)" },
+  export_backup: { label: "Export Backup", icon: "FileText", color: "var(--color-primary)" },
+  import_backup: { label: "Import Backup", icon: "RotateCcw", color: "var(--color-tunggakan)" },
   logout: { label: "Logout", icon: "Unlock", color: "var(--color-txt3)" },
   // ── Legacy (data log dari sebelum v1.3.0/Jun 2026, sebelum skema Status
   // 3 Tier — lihat README changelog). Kode saat ini TIDAK LAGI menghasilkan
@@ -60,6 +77,11 @@ export const ACTION_META: Record<string, { label: string; icon: string; color: s
   entry_iuran: { label: "Entry Bayar", icon: "ClipboardCheck", color: "var(--color-lunas)" },
   UPDATE_TAGIHAN_STATUS: { label: "Update Status Tagihan", icon: "CheckCircle2", color: "var(--color-lunas)" },
 };
+
+/** Aksi usang tidak ditawarkan lagi di dropdown "Jenis Aksi" (entri lamanya tetap tampil di daftar). */
+export function isActionUsang(action: string): boolean {
+  return !!ACTION_META[action]?.usang;
+}
 
 export function getActionMeta(action: string) {
   return ACTION_META[action] || { label: action, icon: "FileText", color: "var(--color-txt3)" };
@@ -87,6 +109,14 @@ export function formatTimestamp(ts: FirestoreTs): string {
   }
 }
 
+// ── Tanggal LOKAL (zona waktu perangkat = WIB bagi pengguna) dalam bentuk YYYY-MM-DD.
+// v1.8.0 (poin 10): satu definisi dipakai filter tanggal (LogView) DAN pengelompokan per hari, supaya
+// entri 00.00–06.59 WIB tidak jatuh ke hari UTC sebelumnya (sebelumnya memakai toISOString()).
+export function formatTanggalLokal(d: Date): string {
+  const dua = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${dua(d.getMonth() + 1)}-${dua(d.getDate())}`;
+}
+
 export function getDateString(ts: FirestoreTs): string {
   if (!ts) return "";
   try {
@@ -100,63 +130,95 @@ export function getDateString(ts: FirestoreTs): string {
     } else {
       return "";
     }
-    return date.toISOString().split("T")[0];
+    if (Number.isNaN(date.getTime())) return "";
+    return formatTanggalLokal(date);
   } catch {
     return "";
   }
 }
 
+// ── Pengelompokan per hari (tampilan saja; tidak mengubah data/filter)
+// Tanggal grup memakai zona waktu perangkat — sama dengan jam yang tampil di baris.
+export function getLogDate(ts: FirestoreTs): Date | null {
+  if (!ts) return null;
+  try {
+    if (ts instanceof Date) return ts;
+    if (ts instanceof Timestamp) return ts.toDate();
+    if (typeof ts === "object" && ts !== null && "seconds" in ts) {
+      return new Timestamp((ts as { seconds: number }).seconds, 0).toDate();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LogGroup {
+  key: string;
+  label: string;
+  items: { log: ActivityLog; index: number }[];
+}
+
+const dayKey = formatTanggalLokal;
+
+export function groupLogsByDay(logs: ActivityLog[], now: Date = new Date()): LogGroup[] {
+  const todayKey = dayKey(now);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterdayKey = dayKey(yesterday);
+  const groups = new Map<string, LogGroup>();
+  logs.forEach((log, index) => {
+    const d = getLogDate(log.ts);
+    const key = d ? dayKey(d) : "tanpa-tanggal";
+    let g = groups.get(key);
+    if (!g) {
+      const label = !d
+        ? "Tanpa tanggal"
+        : key === todayKey
+          ? "Hari ini"
+          : key === yesterdayKey
+            ? "Kemarin"
+            : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+      g = { key, label, items: [] };
+      groups.set(key, g);
+    }
+    g.items.push({ log, index });
+  });
+  return Array.from(groups.values());
+}
+
 // ── LogItem component
+// `index` dipertahankan di props demi kompatibilitas pemanggil (tidak dipakai di tampilan).
 interface LogItemProps {
   log: ActivityLog;
   index: number;
   currentUserEmail?: string;
 }
 
-export default function LogItem({ log, index, currentUserEmail }: LogItemProps) {
+export default function LogItem({ log, currentUserEmail }: LogItemProps) {
   const meta = getActionMeta(log.action);
   const isMe = log.user === currentUserEmail;
+  const d = getLogDate(log.ts);
+  const jam = d ? d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-";
 
   return (
-    <div
-      key={log.id || index}
-      style={{
-        padding: "14px 16px",
-        background: "var(--color-card)",
-        border: "1px solid var(--color-border)",
-        borderLeft: `3px solid ${meta.color}`,
-        borderRadius: 10,
-      }}
-    >
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-        <ActionIcon name={meta.icon} color={meta.color} />
-        <div className="flex-min">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-            <span style={{ fontWeight: 700, fontSize: 13, color: meta.color }}>{meta.label}</span>
-            <span style={{ fontSize: 13, color: "var(--color-txt3)", whiteSpace: "nowrap", flexShrink: 0 }}>
-              {formatTimestamp(log.ts)}
-            </span>
-          </div>
-          <div style={{ fontSize: 13, color: "var(--color-txt2)", marginTop: 3, lineHeight: 1.5 }}>
-            {log.detail}
-          </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 5, alignItems: "center" }}>
-            <span style={{
-              fontSize: 13, fontWeight: 600, padding: "2px 8px", borderRadius: 20,
-              background: isMe ? "rgba(3,105,161,0.1)" : "var(--color-border)",
-              color: isMe ? "var(--color-primary)" : "var(--color-txt3)",
-            }}>
-              {log.user?.split("@")[0]}
-            </span>
-            <span style={{
-              fontSize: 13, padding: "2px 8px", borderRadius: 20,
-              background: log.role === "admin" ? "rgba(3,105,161,0.08)" : "rgba(146,64,14,0.08)",
-              color: log.role === "admin" ? "var(--color-primary)" : "var(--color-tunggakan)",
-              fontWeight: 600,
-            }}>
-              {log.role}
-            </span>
-          </div>
+    <div className="log-row">
+      <span
+        className={`set-chip${TONE_BY_COLOR[meta.color] ?? ""}`}
+        style={{ width: 34, height: 34, borderRadius: 12 }}
+      >
+        <ActionIcon name={meta.icon} />
+      </span>
+      <div className="flex-min">
+        <div className="log-head">
+          <b>{meta.label}</b>
+          <span className="log-time" title={formatTimestamp(log.ts)}>{jam}</span>
+        </div>
+        <div className="log-det">{log.detail}</div>
+        <div className="log-meta">
+          <b className={isMe ? "me" : undefined}>
+            {log.user?.split("@")[0]}{isMe ? " (kamu)" : ""}
+          </b>
+          <RolePill role={log.role as Role} />
         </div>
       </div>
     </div>

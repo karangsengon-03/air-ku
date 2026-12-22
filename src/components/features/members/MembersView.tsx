@@ -1,17 +1,21 @@
 "use client";
 
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useMemo } from "react";
-import { Users, Plus, Search, X } from "lucide-react";
+import { Users, Plus } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { toast } from "@/lib/toast";
-import { deleteMember, cekMemberPunyaTagihan, getTagihanByMember, saveActivityLog } from "@/lib/db";
+import { deleteMember, cekMemberPunyaTagihan, getTagihanByMember } from "@/lib/db";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import { Member, MemberStatus, Tagihan } from "@/types";
 import MemberCard from "./MemberCard";
 import MemberForm from "./MemberForm";
 import MemberDetail from "./MemberDetail";
 import MembersFilter from "./MembersFilter";
 import MembersSort, { SortKey, SORT_LABELS } from "./MembersSort";
-import ModalPortal from "@/components/ui/ModalPortal";
+import SearchField from "@/components/ui/SearchField";
+import FilterChips from "@/components/ui/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
 
 export default function MembersView() {
   const { members, settings, firebaseUser, userRole, showConfirm } = useAppStore();
@@ -76,6 +80,7 @@ export default function MembersView() {
   }
 
   async function handleDelete(m: Member) {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     const punyaTagihan = await cekMemberPunyaTagihan(m.id!);
     if (punyaTagihan) {
       toast.error("Tidak bisa hapus — pelanggan memiliki riwayat tagihan. Ubah status menjadi Non-Aktif atau Pindah.");
@@ -86,10 +91,10 @@ export default function MembersView() {
       async () => {
         try {
           await deleteMember(m.id!);
-          await saveActivityLog("hapus_member",
+          void catatLogAman("hapus_member",
             `Hapus pelanggan: ${m.nama} (${m.nomorSambungan})`,
             // SAFE: AppShell memastikan firebaseUser & userRole tidak null sebelum render komponen ini
-            firebaseUser!.email!, userRole!.role);
+            { email: firebaseUser!.email!, role: userRole!.role });
           toast.success("Pelanggan dihapus.");
         } catch { toast.error("Gagal menghapus pelanggan."); }
       }, true);
@@ -104,83 +109,62 @@ export default function MembersView() {
     finally { setLoadingRiwayat(false); }
   }
 
+  // Hitungan pada chip status — turunan dari stats (semua anggota); murni tampilan.
+  const statusOptions: { key: "semua" | MemberStatus; label: string; count: number }[] = [
+    { key: "semua", label: "Semua", count: stats.total },
+    { key: "aktif", label: "Aktif", count: stats.aktif },
+    { key: "nonaktif", label: "Non-Aktif", count: stats.nonaktif },
+    { key: "pindah", label: "Pindah", count: stats.pindah },
+  ];
+
   return (
-    <div style={{ paddingBottom: 80 }} className="col-12 animate-fade-in-up">
+    <div className="col-12 animate-fade-in-up">
 
-      {/* Stat Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }}>
-        {[
-          { label: "Total", value: stats.total, color: "var(--color-primary)" },
-          { label: "Aktif", value: stats.aktif, color: "var(--color-lunas)" },
-          { label: "Non-Aktif", value: stats.nonaktif, color: "var(--color-txt3)" },
-          { label: "Pindah", value: stats.pindah, color: "var(--color-tunggakan)" },
-        ].map((s) => (
-          <div key={s.label} className="card" style={{ padding: "10px 12px", textAlign: "center", minWidth: 0 }}>
-            <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: s.color, lineHeight: 1 }}>{s.value}</div>
-            <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 3, fontWeight: 600 }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Search */}
-      <div style={{ position: "relative" }}>
-        <Search size={15} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--color-txt3)", pointerEvents: "none" }} />
-        <input
-          className="input-field"
-          style={{ paddingLeft: 36, paddingRight: search ? 36 : 14 }}
-          placeholder="Cari nama, nomor, dusun, RT…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {search && (
+      {/* Ringkasan + aksi tambah (admin) */}
+      <div className="mem-top">
+        <span className="label-sm">{stats.aktif} aktif · {stats.nonaktif + stats.pindah} tidak aktif</span>
+        {isAdmin && (
           <button
-            onClick={() => setSearch("")}
-            style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--color-txt3)", padding: 4 }}
+            type="button"
+            className="btn-primary btn-sm"
+            style={{ width: "auto" }}
+            onClick={() => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(null); setModalOpen(true); }}
           >
-            <X size={15} />
+            <Plus size={16} strokeWidth={2.5} aria-hidden="true" />Tambah
           </button>
         )}
       </div>
 
-      {/* #16d: Sort bar → sub-komponen */}
+      {/* Pencarian */}
+      <SearchField value={search} onChange={setSearch} placeholder="Cari nama, nomor, dusun, RT…" />
+
+      {/* Filter status (dengan hitungan) */}
+      <FilterChips options={statusOptions} value={filterStatus} onChange={setFilterStatus} ariaLabel="Filter status pelanggan" />
+
+      {/* #16d: Chip dusun + urut → sub-komponen */}
       <MembersSort
         sortKey={sortKey}
         sortAsc={sortAsc}
         showFilter={showFilter}
-        activeFilterCount={activeFilterCount}
+        filterDusun={filterDusun}
+        adaDusun={dusunList.length > 0}
         onToggleFilter={() => setShowFilter((v) => !v)}
         onToggleSort={toggleSort}
       />
 
-      {/* #16d: Filter panel → sub-komponen */}
-      {showFilter && (
-        <MembersFilter
-          filterStatus={filterStatus}
-          filterDusun={filterDusun}
-          dusunList={dusunList}
-          activeFilterCount={activeFilterCount}
-          onStatusChange={setFilterStatus}
-          onDusunChange={setFilterDusun}
-          onReset={() => { setFilterStatus("semua"); setFilterDusun("semua"); }}
-        />
-      )}
-
       {/* Result count */}
       {(search || activeFilterCount > 0) && (
-        <div style={{ fontSize: 13, color: "var(--color-txt3)" }}>
+        <p className="label-sm" style={{ margin: 0 }}>
           Menampilkan {filtered.length} dari {members.length} pelanggan
           {sortKey && <span> · Urut: {SORT_LABELS[sortKey]} {sortAsc ? "A-Z" : "Z-A"}</span>}
-        </div>
+        </p>
       )}
 
       {/* Member List */}
       {members.length === 0 ? (
-        <div className="card" style={{ padding: 40, textAlign: "center" }}>
-          <Users size={40} style={{ color: "var(--color-txt3)", margin: "0 auto 12px" }} />
-          <div style={{ color: "var(--color-txt3)", fontSize: 15 }}>Belum ada pelanggan.</div>
-        </div>
+        <EmptyState icon={<Users size={34} />} title="Belum ada pelanggan." />
       ) : filtered.length === 0 ? (
-        <div className="card empty-state-lg">Tidak ada pelanggan yang sesuai.</div>
+        <EmptyState icon={<Users size={34} />} title="Tidak ada pelanggan yang sesuai." description="Coba ubah kata kunci atau saring." />
       ) : (
         <div className="col-10">
           {filtered.map((m) => (
@@ -190,40 +174,26 @@ export default function MembersView() {
               isAdmin={isAdmin}
               isViewer={isViewer}
               onDetail={openDetail}
-              onEdit={(m) => { setEditTarget(m); setModalOpen(true); }}
+              onEdit={(m) => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(m); setModalOpen(true); }}
               onDelete={handleDelete}
             />
           ))}
         </div>
       )}
 
-      {/* FAB Tambah Pelanggan — portal ke body agar keluar dari overflow:hidden app-shell */}
-      {isAdmin && (
-        <ModalPortal>
-          <button
-            onClick={() => { setEditTarget(null); setModalOpen(true); }}
-            style={{
-              position: "fixed",
-              bottom: "calc(var(--nav-height) + 16px)",
-              right: 20,
-              width: 56, height: 56,
-              borderRadius: "50%",
-              background: "var(--color-primary)",
-              color: "white",
-              border: "none",
-              cursor: "pointer",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              boxShadow: "0 4px 20px rgba(3,105,161,0.45)",
-              zIndex: 50,
-            }}
-            title="Tambah Pelanggan"
-          >
-            <Plus size={26} strokeWidth={2.5} />
-          </button>
-        </ModalPortal>
+      {/* #16d: Sheet saring dusun → sub-komponen */}
+      {showFilter && (
+        <MembersFilter
+          filterDusun={filterDusun}
+          dusunList={dusunList}
+          activeFilterCount={activeFilterCount}
+          onDusunChange={setFilterDusun}
+          onReset={() => { setFilterStatus("semua"); setFilterDusun("semua"); }}
+          onClose={() => setShowFilter(false)}
+        />
       )}
 
-      {/* Modal Tambah / Edit */}
+      {/* Form Tambah / Edit */}
       {modalOpen && (
         <MemberForm
           editTarget={editTarget}
@@ -231,7 +201,7 @@ export default function MembersView() {
         />
       )}
 
-      {/* Modal Detail Riwayat */}
+      {/* Sheet Detail Riwayat */}
       {detailMember && (
         <MemberDetail
           member={detailMember}

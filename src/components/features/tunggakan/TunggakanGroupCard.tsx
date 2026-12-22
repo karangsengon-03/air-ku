@@ -2,9 +2,13 @@
 // #16a — Sub-komponen kartu grup tunggakan per pelanggan
 import { useState } from "react";
 import { ChevronDown, ChevronUp, CheckCircle2, Share2 } from "lucide-react";
-import { formatRp, formatM3, formatTanggal } from "@/lib/helpers";
+import { formatRp, formatM3, formatTanggal, getBulanTahunAktif, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
 import { Tagihan } from "@/types";
+import Avatar from "@/components/ui/Avatar";
+import TierPill from "@/components/ui/TierPill";
+import { kelompokPerTahun } from "./TunggakanRekapTahunan";
+import { isTagihanVirtual } from "./lunasSemua";
 
 // ─── Shared Types (di-export agar bisa dipakai TunggakanView) ────────────────
 export interface TunggakanGroup {
@@ -52,11 +56,15 @@ export function groupTunggakan(list: Tagihan[], memberMap?: Map<string, string>)
   return Array.from(map.values()).sort((a, b) => b.totalTunggakan - a.totalTunggakan);
 }
 
-// ─── Component ────────────────────────────────────────────────────────────────
+// ─── Component ───────────────────────────────────────────────────────────
 interface TunggakanGroupCardProps {
   group: TunggakanGroup;
   isLocked: boolean;
   onTandaiLunas: (t: Tagihan) => void;
+  /** v1.8.0 Tahap 2: SATU dialog + eksekusi berurutan untuk semua dokumen nyata pelanggan ini (SPEC §6). */
+  onTandaiSemuaLunas: (group: TunggakanGroup) => void;
+  /** Sedang ada proses "Tandai Semua Lunas" → tombol aksi dinonaktifkan (cegah tekan ganda). */
+  sibuk?: boolean;
   onShare?: (t: Tagihan) => void;
 }
 
@@ -64,114 +72,141 @@ export default function TunggakanGroupCard({
   group,
   isLocked,
   onTandaiLunas,
+  onTandaiSemuaLunas,
+  sibuk = false,
   onShare,
 }: TunggakanGroupCardProps) {
   const [expanded, setExpanded] = useState(false);
 
+  // Tampilan: tunggakan pelanggan dikelompokkan per tahun + subtotal (rekap tahunan).
+  const perTahun = kelompokPerTahun(group.tagihan);
+  // Bulan tanpa dokumen (turunan UI) = "Perlu Dientry": nominal Rp 0, tidak menambah total (SPEC §4.5).
+  const dokumenNyata = group.tagihan.filter((t) => !isTagihanVirtual(t));
+  const totalNyata = dokumenNyata.reduce((jumlah, t) => jumlah + t.total, 0);
+  const jumlahPerluDientry = group.tagihan.length - dokumenNyata.length;
+  const semuaPerluDientry = dokumenNyata.length === 0;
+  // Pil per bulan memakai matriks status (getStatusTampil) terhadap hari ini — satu sumber dengan halaman lain.
+  const { bulan: bulanSekarang, tahun: tahunSekarang } = getBulanTahunAktif();
+
   return (
-    <div className="card overflow-hidden" style={{ borderLeft: "4px solid var(--color-tunggakan)" }}>
+    <div className="card">
       {/* Header grup */}
-      <button className="w-full p-4 text-left" style={{ background: "var(--color-card)" }} onClick={() => setExpanded(!expanded)}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <div className="font-bold text-base leading-tight" style={{ color: "var(--color-txt)" }}>
-              {group.memberNama}
-            </div>
-            <div className="text-xs mt-0.5" style={{ color: "var(--color-txt3)" }}>
-              No. {group.memberNomorSambungan} ·{" "}
-              {group.memberDusun ? `${group.memberDusun} / ` : ""}RT {group.memberRT}
-            </div>
+      <button type="button" className="list-row" style={{ flexWrap: "wrap", rowGap: 4 }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <Avatar name={group.memberNama} size={42} />
+        <div className="flex-min">
+          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {group.memberNama}
           </div>
-          <div className="flex items-center gap-2">
-            <div className="text-right">
-              <div className="mono font-bold text-base" style={{ color: "var(--color-tunggakan)" }}>
-                {group.tagihan.some((t) => t.catatan === "belum-dientry")
-                  ? "Belum Dientry"
-                  : formatRp(group.totalTunggakan)}
-              </div>
-              <div className="text-xs" style={{ color: "var(--color-txt3)" }}>
-                {group.jumlahBulan} bln tunggak
-              </div>
-            </div>
-            {expanded
-              ? <ChevronUp size={18} style={{ color: "var(--color-txt3)" }} />
-              : <ChevronDown size={18} style={{ color: "var(--color-txt3)" }} />
-            }
+          <div className="label-sm" style={{ marginTop: 1 }}>
+            No. {group.memberNomorSambungan} ·{" "}
+            {group.memberDusun ? `${group.memberDusun} / ` : ""}RT {group.memberRT}
           </div>
         </div>
+        <div style={{ textAlign: "right", flexShrink: 0 }}>
+          {/* Nominal PASTI = jumlah dokumen nyata; nominal 0 tetap tampil "Rp 0" (D11). Bulan tanpa dokumen
+              tidak menambah nominal → diberi penanda "Perlu Dientry" (campuran: "belum termasuk N bulan"). */}
+          <div className="mono" style={{ fontWeight: 800, fontSize: 15, color: semuaPerluDientry ? "var(--color-tunggakan)" : "var(--color-belum)" }}>
+            {formatRp(group.totalTunggakan)}
+          </div>
+          <div className="label-sm">{group.jumlahBulan} bln tunggak</div>
+          {semuaPerluDientry && (
+            <div className="label-sm" style={{ color: "var(--color-warn-text)" }}>Perlu Dientry</div>
+          )}
+        </div>
+        {expanded
+          ? <ChevronUp size={18} aria-hidden="true" style={{ color: "var(--color-txt3)", flexShrink: 0 }} />
+          : <ChevronDown size={18} aria-hidden="true" style={{ color: "var(--color-txt3)", flexShrink: 0 }} />
+        }
+        {/* Campuran (sebagian bulan tanpa dokumen): kalimat panjang → baris penuh di bawah nama, bukan di kolom kanan sempit */}
+        {jumlahPerluDientry > 0 && !semuaPerluDientry && (
+          <div className="label-sm" style={{ flexBasis: "100%", paddingLeft: 54, marginTop: 0, color: "var(--color-warn-text)" }}>
+            belum termasuk {jumlahPerluDientry} bulan Perlu Dientry
+          </div>
+        )}
       </button>
 
-      {/* Detail per tagihan */}
+      {/* Detail per tahun → per tagihan */}
       {expanded && (
-        <div style={{ borderTop: "1px solid var(--color-border)", background: "var(--color-card)" }}>
-          {group.tagihan.map((t, idx) => (
-            <div
-              key={t.id}
-              className="px-4 py-4"
-              style={{
-                borderBottom: idx < group.tagihan.length - 1 ? "1px solid var(--color-border)" : "none",
-                background: idx % 2 === 0 ? "var(--color-card)" : "var(--color-bg)",
-              }}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <div className="font-semibold text-sm" style={{ color: "var(--color-txt)" }}>
-                    {MONTHS[t.bulan - 1]} {t.tahun}
-                  </div>
-                  <div className="text-xs" style={{ color: "var(--color-txt3)" }}>
-                    Entry: {formatTanggal(t.tanggalEntry)}
-                  </div>
-                </div>
-                <div className="mono font-bold text-base" style={{ color: t.catatan === "belum-dientry" ? "var(--color-tunggakan)" : "var(--color-txt)" }}>
-                  {t.catatan === "belum-dientry" ? "Belum Dientry" : formatRp(t.total)}
-                </div>
+        <div style={{ borderTop: "1px solid var(--color-border)" }}>
+          {perTahun.map((py) => (
+            <div key={py.tahun}>
+              <div className="yr-head">
+                <b>{py.tahun}</b>
+                <span className="label-sm">
+                  {py.jumlahBulan} bln · <b className="mono" style={{ color: "var(--color-txt)" }}>{formatRp(py.subtotal)}</b>
+                  {py.jumlahBelumDientry > 0 && ` · ${py.jumlahBelumDientry} Perlu Dientry`}
+                </span>
               </div>
+              {py.tagihan.map((t) => {
+                const virtual = isTagihanVirtual(t);
+                const status = getStatusTampil(t.status, !virtual, getFasePeriodeTagihan(t.bulan, t.tahun, bulanSekarang, tahunSekarang));
+                return (
+                <div key={t.id} className="tg-row">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                    <div className="flex-min">
+                      <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)" }}>
+                        {MONTHS[t.bulan - 1]} {t.tahun}
+                      </div>
+                      {!virtual && <div className="label-sm">Entry: {formatTanggal(t.tanggalEntry)}</div>}
+                    </div>
+                    {/* Nominal + pil sesuai matriks (tanpa dokumen → Menunggak + penanda "Perlu Dientry", Rp 0) */}
+                    <div style={{ display: "grid", gap: 4, justifyItems: "end", flexShrink: 0 }}>
+                      <div className="mono" style={{ fontWeight: 800, fontSize: 15, color: virtual ? "var(--color-txt3)" : "var(--color-txt)" }}>
+                        {formatRp(t.total)}
+                      </div>
+                      <TierPill tier={status.tier} label={status.label} />
+                      {status.penanda && <span className="label-sm" style={{ marginTop: 0 }}>{status.penanda}</span>}
+                    </div>
+                  </div>
 
-              {t.catatan !== "belum-dientry" && (
-                <div className="flex gap-3 text-xs mb-3" style={{ color: "var(--color-txt3)" }}>
-                  <span>Meter: <span className="mono">{t.meterAwal} → {t.meterAkhir}</span></span>
-                  <span>Pakai: <span className="mono font-semibold">{formatM3(t.pemakaian)}</span></span>
-                </div>
-              )}
-              {t.catatan === "belum-dientry" && (
-                <div className="text-xs mb-3" style={{ color: "var(--color-tunggakan)" }}>
-                  Belum dicatat — lakukan entry via menu Entry
-                </div>
-              )}
+                  {!virtual && (
+                    <div className="label-sm" style={{ display: "flex", gap: 14, margin: "8px 0 10px" }}>
+                      <span>Meter: <span className="mono">{t.meterAwal} → {t.meterAkhir}</span></span>
+                      <span>Pakai: <span className="mono" style={{ fontWeight: 700 }}>{formatM3(t.pemakaian)}</span></span>
+                    </div>
+                  )}
+                  {virtual && (
+                    <div className="label-sm" style={{ margin: "8px 0 10px", color: "var(--color-warn-text)" }}>
+                      Belum dicatat — lakukan entry via menu Entry
+                    </div>
+                  )}
 
-              <div className="flex gap-2">
-                {!isLocked && (
-                  <button
-                    onClick={() => onTandaiLunas(t)}
-                    className="btn-primary flex-1"
-                    style={{ height: 48, fontSize: 13 }}
-                  >
-                    <CheckCircle2 size={13} /> Tandai Lunas
-                  </button>
-                )}
-                {onShare && (
-                  <button
-                    onClick={() => onShare(t)}
-                    className="btn-secondary"
-                    style={{ height: 48, width: 48, padding: 0 }}
-                    title="Kirim ke WA"
-                  >
-                    <Share2 size={15} />
-                  </button>
-                )}
-              </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {!isLocked && (
+                      <button type="button" disabled={sibuk} onClick={() => onTandaiLunas(t)} className="btn-success btn-sm" style={{ flex: 1 }}>
+                        <CheckCircle2 size={15} aria-hidden="true" /> Tandai Lunas
+                      </button>
+                    )}
+                    {onShare && (
+                      <button
+                        type="button"
+                        onClick={() => onShare(t)}
+                        className="btn-secondary btn-sm"
+                        style={{ width: 52, padding: 0 }}
+                        title="Kirim ke WA"
+                        aria-label={`Kirim ${MONTHS[t.bulan - 1]} ${t.tahun} ke WA`}
+                      >
+                        <Share2 size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                );
+              })}
             </div>
           ))}
 
-          {/* Tandai SEMUA lunas */}
-          {!isLocked && group.tagihan.length > 1 && (
-            <div className="p-3" style={{ borderTop: "1px solid var(--color-border)", background: "var(--color-card)" }}>
+          {/* Tandai SEMUA lunas — SATU dialog (SPEC §6). Hanya dokumen nyata (≥ 2) yang dilunasi; bulan tanpa
+              dokumen tidak ikut. Sebelumnya forEach(onTandaiLunas) menimpa dialog satu sama lain (bug). */}
+          {!isLocked && dokumenNyata.length >= 2 && (
+            <div style={{ padding: 12, borderTop: "1px solid var(--color-border)" }}>
               <button
-                onClick={() => group.tagihan.forEach((t) => onTandaiLunas(t))}
-                className="btn-primary w-full"
-                style={{ height: 48, fontSize: 13, background: "var(--color-tunggakan)" }}
+                type="button"
+                disabled={sibuk}
+                onClick={() => onTandaiSemuaLunas(group)}
+                className="btn-primary btn-warn"
               >
-                <CheckCircle2 size={14} /> Tandai Semua Lunas ({formatRp(group.totalTunggakan)})
+                <CheckCircle2 size={16} aria-hidden="true" /> Tandai Semua Lunas ({formatRp(totalNyata)})
               </button>
             </div>
           )}

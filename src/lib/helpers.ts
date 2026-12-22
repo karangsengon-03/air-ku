@@ -1,5 +1,6 @@
 import { AppSettings, BlokTarif, BlokSnapshot, Member, FirestoreTs, Tagihan, RekapRow } from "@/types";
 import { Timestamp } from "firebase/firestore";
+import { TANGGAL_MULAI_PERIODE_TAGIHAN } from "@/lib/constants";
 
 // ─── Kalkulasi Tagihan ───────────────────────────────────────────────────────
 
@@ -13,6 +14,12 @@ export interface KalkulasiTagihan {
 }
 
 /** Ambil blokTarif dari settings — fallback ke legacy 2-blok jika tidak ada */
+/** Tanggal hari ini "YYYY-MM-DD" menurut jam perangkat (toISOString memakai UTC → mundur sehari di pagi hari WIB). */
+export function hariIniLokal(sekarang: Date = new Date()): string {
+  const dua = (n: number) => String(n).padStart(2, "0");
+  return `${sekarang.getFullYear()}-${dua(sekarang.getMonth() + 1)}-${dua(sekarang.getDate())}`;
+}
+
 export function getBlokTarif(settings: Pick<AppSettings, "hargaBlok1" | "batasBlok" | "hargaBlok2" | "blokTarif">): BlokTarif[] {
   if (settings.blokTarif && settings.blokTarif.length >= 1) {
     return settings.blokTarif;
@@ -324,6 +331,79 @@ export function isMenunggak(
   return false;
 }
 
+// ─── Periode Tagihan (v1.8.0) ────────────────────────────────────────────────
+
+/**
+ * Fase sebuah bulan tagihan dilihat dari hari ini:
+ * - 'belum-periode': periode tagihan belum dimulai (tgl 1 s/d sebelum
+ *   TANGGAL_MULAI_PERIODE_TAGIHAN pada bulan berjalan, atau bulan depan).
+ * - 'periode': periode tagihan berjalan (mulai TANGGAL_MULAI_PERIODE_TAGIHAN
+ *   sampai sebelum batas Menunggak).
+ * - 'lewat-batas': sudah lewat batas bayar (bulan lampau selalu begini).
+ */
+export type FasePeriode = 'belum-periode' | 'periode' | 'lewat-batas';
+
+/**
+ * Fase periode tagihan untuk (bulan, tahun), dilihat dari hari ini.
+ *
+ * bulanAktif/tahunAktif = bulan/tahun HARI INI (bukan bulan yang sedang dilihat),
+ * sama seperti parameter isMenunggak(). hariIni bisa disuntik agar mudah diuji.
+ *
+ * Aturan: bulan lampau → 'lewat-batas'; bulan depan → 'belum-periode'; bulan yang
+ * sama: hariIni ≥ getBatasMenunggakTanggal() → 'lewat-batas'; selain itu
+ * hariIni ≥ TANGGAL_MULAI_PERIODE_TAGIHAN → 'periode'; selain itu 'belum-periode'.
+ *
+ * INVARIAN (diuji): fase === 'lewat-batas' ⇔ isMenunggak(...) untuk semua hari.
+ * Batas Menunggak TETAP milik getBatasMenunggakTanggal() — jangan hardcode tanggal.
+ */
+export function getFasePeriodeTagihan(
+  bulan: number,
+  tahun: number,
+  bulanAktif: number,
+  tahunAktif: number,
+  hariIni: number = new Date().getDate()
+): FasePeriode {
+  if (tahun < tahunAktif || (tahun === tahunAktif && bulan < bulanAktif)) return 'lewat-batas';
+  if (tahun > tahunAktif || (tahun === tahunAktif && bulan > bulanAktif)) return 'belum-periode';
+  if (hariIni >= getBatasMenunggakTanggal(bulan, tahun)) return 'lewat-batas';
+  if (hariIni >= TANGGAL_MULAI_PERIODE_TAGIHAN) return 'periode';
+  return 'belum-periode';
+}
+
+/**
+ * Status yang DITAMPILKAN untuk satu pelanggan pada satu bulan — SATU-SATUNYA sumber
+ * label status di semua halaman (matriks SPEC v1.8.0 §4.3):
+ *
+ * | dokumen        | fase                    | tier      | label               | penanda       |
+ * | ada, lunas     | apa pun                 | lunas     | Lunas               | —             |
+ * | ada, belum     | belum-periode / periode | ditagih   | Ditagih             | —             |
+ * | ada, belum     | lewat-batas             | menunggak | Menunggak           | —             |
+ * | tidak ada      | belum-periode           | netral    | Belum Periode       | —             |
+ * | tidak ada      | periode                 | ditagih   | Perlu Dientry       | —             |
+ * | tidak ada      | lewat-batas             | menunggak | Menunggak           | Perlu Dientry |
+ *
+ * Label netral dipendekkan dari "Belum Masuk Periode" jadi "Belum Periode" (keputusan pemilik
+ * 2026-10-14) agar muat di baris Entry pada layar 390px.
+ *
+ * status: status dokumen (tagihan virtual = 'belum'). 'lunas' selalu menang —
+ * tercatat bayar berlaku kapan pun, juga sebelum periode.
+ */
+export function getStatusTampil(
+  status: 'lunas' | 'belum',
+  adaDokumen: boolean,
+  fase: FasePeriode
+): { tier: 'lunas' | 'ditagih' | 'menunggak' | 'netral'; label: string; penanda?: 'Perlu Dientry' } {
+  if (status === 'lunas') return { tier: 'lunas', label: STATUS_TIER_LABEL.lunas };
+  if (adaDokumen) {
+    return fase === 'lewat-batas'
+      ? { tier: 'menunggak', label: STATUS_TIER_LABEL.menunggak }
+      : { tier: 'ditagih', label: STATUS_TIER_LABEL.ditagih };
+  }
+  if (fase === 'belum-periode') return { tier: 'netral', label: 'Belum Periode' };
+  if (fase === 'periode') return { tier: 'ditagih', label: 'Perlu Dientry' };
+  return { tier: 'menunggak', label: STATUS_TIER_LABEL.menunggak, penanda: 'Perlu Dientry' };
+}
+
 // ─── Periode Terdaftar Member (Sumber Kebenaran Tunggal) ─────────────────────
 
 /**
@@ -407,7 +487,7 @@ export function getMemberEndPeriode(
  * member yang sudah lama terdaftar.
  */
 export function isMemberTerdaftarSaatPeriode(
-  member: Pick<Member, "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif">,
+  member: Pick<Member, "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif" | "periodeNonaktif">,
   bulan: number,
   tahun: number
 ): boolean {
@@ -423,23 +503,125 @@ export function isMemberTerdaftarSaatPeriode(
     if (tahun === end.tahun && bulan > end.bulan) return false;
   }
 
-  return true;
+  const indeks = tahun * 12 + bulan;
+  return !(member.periodeNonaktif ?? []).some((p) => {
+    const mulai = parseBulanTahun(p.mulai);
+    const selesai = parseBulanTahun(p.selesai);
+    return !!mulai && !!selesai && indeks > mulai.tahun * 12 + mulai.bulan && indeks < selesai.tahun * 12 + selesai.bulan;
+  });
 }
 
 
 
+// ─── Riwayat Bulan Pelanggan (v1.8.0 Tahap 2) ────────────────────────────────
+
+/** Satu baris riwayat tagihan pelanggan di Detail Pelanggan (dokumen nyata atau bulan tanpa dokumen). */
+export interface RiwayatBulanRow {
+  /** Kunci unik baris: id dokumen, atau `virtual-<tahun>-<bulan>` untuk bulan tanpa dokumen. */
+  kunci: string;
+  bulan: number;
+  tahun: number;
+  /** false = baris turunan UI (bulan tanpa dokumen tagihan; nominal Rp 0). */
+  adaDokumen: boolean;
+  /** Dokumen dengan meter 0 → 0 (iuran rata / pemakaian 0 m³). Selalu false bila tanpa dokumen. */
+  iuranRata: boolean;
+  pemakaian: number;
+  total: number;
+  fase: FasePeriode;
+  /** Hasil getStatusTampil (matriks SPEC v1.8.0 §4.3) — SATU-SATUNYA sumber pil & penanda. */
+  status: ReturnType<typeof getStatusTampil>;
+}
+
 /**
- * Bangun daftar RekapRow untuk satu bulan/tahun tertentu — join antara
- * member aktif dan tagihan yang sudah ada (jika ada), plus status
- * lunas/belum/menunggak. Diekstrak dari RekapView (logika join yang sudah
- * ada sejak awal) supaya bisa dipakai ulang oleh export multi-bulan
- * (Tahunan/Keseluruhan) tanpa duplikasi — perilaku identik dengan yang
- * sudah berjalan di menu Rekap untuk satu bulan.
+ * Susun riwayat bulanan satu pelanggan untuk Detail Pelanggan (FUNGSI MURNI; tanpa query baru).
  *
- * bulanSekarang/tahunSekarang WAJIB bulan sungguhan saat ini (dari
- * getBulanTahunAktif()), bukan bulan yang sedang diproses dalam loop —
- * sama seperti kontrak isMenunggak() itu sendiri (lihat komentar di
- * isMenunggak, dan bug regresi v1.4.2 yang jadi alasan kontrak ini ada).
+ * - Pelanggan AKTIF: memuat SEMUA bulan dari bulan terdaftar (getMemberStartPeriode, sama seperti
+ *   TunggakanView; tanpa tanggal terdaftar → mulai dari bulan berjalan) sampai bulan berjalan,
+ *   dengan syarat isMemberTerdaftarSaatPeriode. Bulan tanpa dokumen menjadi baris turunan (Rp 0).
+ * - Pelanggan non-aktif/pindah: hanya dokumen nyata. Halaman Tunggakan/Tagihan/Dashboard hanya
+ *   menghitung pelanggan aktif; baris turunan "Menunggak" di sini akan bertentangan dengan halaman itu.
+ * - Dokumen nyata TIDAK PERNAH disembunyikan, walau bulannya di luar rentang (mis. entry lebih awal
+ *   untuk bulan depan, atau tanggal terdaftar diedit belakangan).
+ * - Urutan: terbaru di atas. Pil/penanda dari getStatusTampil + getFasePeriodeTagihan.
+ *
+ * bulanAktif/tahunAktif = bulan/tahun HARI INI (sama seperti isMenunggak); hariIni boleh disuntik agar mudah diuji.
+ */
+export function susunRiwayatBulan(
+  member: Pick<Member, "status" | "tanggalTerdaftar" | "createdAt" | "tanggalNonaktif" | "periodeNonaktif">,
+  dokumen: Tagihan[],
+  bulanAktif: number,
+  tahunAktif: number,
+  hariIni: number = new Date().getDate()
+): RiwayatBulanRow[] {
+  // Indeks bulan absolut = tahun * 12 + (bulan - 1) agar mudah diiterasi dan diurutkan.
+  const idx = (bulan: number, tahun: number) => tahun * 12 + (bulan - 1);
+
+  const dokumenPerBulan = new Map<number, Tagihan[]>();
+  for (const t of dokumen) {
+    const k = idx(t.bulan, t.tahun);
+    const daftar = dokumenPerBulan.get(k);
+    if (daftar) daftar.push(t);
+    else dokumenPerBulan.set(k, [t]);
+  }
+
+  const bulanTanpaDokumen = new Set<number>();
+  if (member.status === "aktif") {
+    const start = getMemberStartPeriode(member);
+    const mulai = idx(start?.bulan ?? bulanAktif, start?.tahun ?? tahunAktif);
+    const akhir = idx(bulanAktif, tahunAktif);
+    for (let k = mulai; k <= akhir; k++) {
+      const bulan = (k % 12) + 1;
+      const tahun = Math.floor(k / 12);
+      if (isMemberTerdaftarSaatPeriode(member, bulan, tahun)) bulanTanpaDokumen.add(k);
+    }
+  }
+
+  const semuaBulan = Array.from(new Set([...bulanTanpaDokumen, ...dokumenPerBulan.keys()])).sort((a, b) => b - a);
+
+  const hasil: RiwayatBulanRow[] = [];
+  for (const k of semuaBulan) {
+    const bulan = (k % 12) + 1;
+    const tahun = Math.floor(k / 12);
+    const fase = getFasePeriodeTagihan(bulan, tahun, bulanAktif, tahunAktif, hariIni);
+    const daftar = dokumenPerBulan.get(k);
+    if (daftar && daftar.length > 0) {
+      daftar.forEach((t, i) => {
+        hasil.push({
+          kunci: t.id ?? `dok-${tahun}-${bulan}-${i}`,
+          bulan, tahun,
+          adaDokumen: true,
+          iuranRata: t.meterAwal === 0 && t.meterAkhir === 0,
+          pemakaian: t.pemakaian,
+          total: t.total,
+          fase,
+          status: getStatusTampil(t.status, true, fase),
+        });
+      });
+    } else {
+      hasil.push({
+        kunci: `virtual-${tahun}-${bulan}`,
+        bulan, tahun,
+        adaDokumen: false,
+        iuranRata: false,
+        pemakaian: 0,
+        total: 0,
+        fase,
+        status: getStatusTampil("belum", false, fase),
+      });
+    }
+  }
+  return hasil;
+}
+
+/**
+ * Bangun daftar RekapRow untuk satu bulan/tahun.
+ *
+ * - SEMUA dokumen tagihan bulan itu ikut, apa pun status pelanggannya sekarang: uang yang sudah diterima
+ *   dari pelanggan yang kemudian nonaktif/pindah tidak boleh hilang dari rekap.
+ * - Pelanggan aktif tanpa dokumen menjadi baris `tanpaDokumen` (Rp 0) dengan fase periodenya.
+ *
+ * bulanSekarang/tahunSekarang WAJIB bulan sungguhan saat ini (dari getBulanTahunAktif()), bukan bulan
+ * yang sedang diproses dalam loop — sama seperti kontrak isMenunggak().
  */
 export function buildRekapRows(
   tagihan: Tagihan[],
@@ -449,45 +631,52 @@ export function buildRekapRows(
   bulanSekarang: number,
   tahunSekarang: number
 ): RekapRow[] {
-  const tagihanMap = new Map(tagihan.map((t) => [t.memberId, t]));
-  const membersAktif = members.filter((m) => m.status === "aktif");
+  const perMember = new Map<string, Tagihan[]>();
+  for (const t of tagihan) {
+    const daftar = perMember.get(t.memberId);
+    if (daftar) daftar.push(t);
+    else perMember.set(t.memberId, [t]);
+  }
 
-  return membersAktif
-    .filter((m) => {
-      if (tagihanMap.has(m.id!)) return true;
-      return isMemberTerdaftarSaatPeriode(m, bulan, tahun);
-    })
-    .map((m) => {
-      const t = tagihanMap.get(m.id!);
-      if (t) {
-        return {
-          nama: t.memberNama,
-          nomorSambungan: t.memberNomorSambungan,
-          dusun: t.memberDusun,
-          rt: t.memberRT,
-          pemakaian: t.pemakaian,
-          total: t.total,
-          status: t.status,
-          bulan: t.bulan,
-          tahun: t.tahun,
-          menunggak: t.status === "belum" && isMenunggak(t.bulan, t.tahun, bulanSekarang, tahunSekarang),
-        };
-      } else {
-        const menunggak = isMenunggak(bulan, tahun, bulanSekarang, tahunSekarang);
-        return {
-          nama: m.nama,
-          nomorSambungan: m.nomorSambungan,
-          dusun: m.dusun ?? "",
-          rt: m.rt ?? "",
-          pemakaian: 0,
-          total: 0,
-          status: "belum" as const,
-          bulan,
-          tahun,
-          menunggak,
-        };
-      }
-    });
+  const barisDokumen = (t: Tagihan): RekapRow => ({
+    nama: t.memberNama,
+    nomorSambungan: t.memberNomorSambungan,
+    dusun: t.memberDusun,
+    rt: t.memberRT,
+    pemakaian: t.pemakaian,
+    total: t.total,
+    status: t.status,
+    bulan: t.bulan,
+    tahun: t.tahun,
+    menunggak: t.status === "belum" && isMenunggak(t.bulan, t.tahun, bulanSekarang, tahunSekarang),
+  });
+
+  const rows: RekapRow[] = [];
+  for (const m of members) {
+    const dokumen = perMember.get(m.id!);
+    if (dokumen) {
+      rows.push(...dokumen.map(barisDokumen));
+      perMember.delete(m.id!);
+    } else if (m.status === "aktif" && isMemberTerdaftarSaatPeriode(m, bulan, tahun)) {
+      rows.push({
+        nama: m.nama,
+        nomorSambungan: m.nomorSambungan,
+        dusun: m.dusun ?? "",
+        rt: m.rt ?? "",
+        pemakaian: 0,
+        total: 0,
+        status: "belum",
+        bulan,
+        tahun,
+        menunggak: isMenunggak(bulan, tahun, bulanSekarang, tahunSekarang),
+        tanpaDokumen: true,
+        fase: getFasePeriodeTagihan(bulan, tahun, bulanSekarang, tahunSekarang),
+      });
+    }
+  }
+  // Dokumen yang pelanggannya tidak ada di daftar tetap dihitung.
+  for (const sisa of perMember.values()) rows.push(...sisa.map(barisDokumen));
+  return rows;
 }
 
 // ─── Nomor Sambungan ─────────────────────────────────────────────────────────

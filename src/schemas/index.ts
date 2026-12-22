@@ -22,6 +22,8 @@ export const memberSchema = z.object({
   // Format YYYY-MM-DD, hanya relevan saat status nonaktif/pindah.
   // Kosong saat status nonaktif/pindah = pakai tanggal hari ini.
   tanggalNonaktif: z.string().default(""),
+  // Hanya saat diaktifkan kembali. Kosong = hari ini.
+  tanggalAktifKembali: z.string().default(""),
 });
 
 export type MemberFormValues = z.infer<typeof memberSchema>;

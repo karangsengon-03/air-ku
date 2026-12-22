@@ -1,31 +1,38 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Droplets, CheckCircle2, Clock, AlertTriangle, TrendingUp, ArrowRight, WifiOff } from "lucide-react";
+import { CheckCircle2, Clock, CalendarX, AlertTriangle, TrendingUp, ArrowRight, WifiOff, Gauge } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { getTotalOperasional } from "@/lib/db";
-import { formatRp, formatM3, isMemberTerdaftarSaatPeriode } from "@/lib/helpers";
+import { formatRp, formatM3, isMemberTerdaftarSaatPeriode, isMenunggak, getBulanTahunAktif, getFasePeriodeTagihan, getStatusTampil, type FasePeriode } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
+import type { Member } from "@/types";
+import Avatar from "@/components/ui/Avatar";
+import TierPill from "@/components/ui/TierPill";
 
-function DonutChart({ lunas, belum }: { lunas: number; belum: number }) {
-  const total = lunas + belum;
-  if (total === 0) return (
-    <div style={{ width: 72, height: 72, borderRadius: "50%", border: "5px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-      <span style={{ fontSize: 13, color: "var(--color-txt3)" }}>-</span>
-    </div>
-  );
-  const pct = lunas / total;
-  const c = 2 * Math.PI * 15;
+// Subjudul ubin "Belum dientry" menurut fase periode tagihan bulan yang dilihat (SPEC v1.8.0 §5).
+// Judul ubin dan ANGKA-nya tidak berubah (anggota aktif tanpa dokumen pada bulan itu).
+const SUB_BELUM_DIENTRY: Record<FasePeriode, string> = {
+  "belum-periode": "Belum masuk periode tagihan",
+  periode: "Perlu dientry",
+  "lewat-batas": "Menunggak · perlu dientry",
+};
+
+function OrbGauge({ pct }: { pct: number }) {
+  // Lingkaran progres bergaya "orb" di kartu hero — padanan visual dari
+  // DonutChart lama, dipakai di atas kartu biru bukan di kartu putih.
+  const c = 2 * Math.PI * 44;
   return (
-    <div style={{ position: "relative", width: 72, height: 72, flexShrink: 0 }}>
-      <svg viewBox="0 0 40 40" style={{ width: 72, height: 72, transform: "rotate(-90deg)" }}>
-        <circle cx="20" cy="20" r="15" fill="none" stroke="var(--color-belum)" strokeWidth="5" opacity="0.2" />
-        <circle cx="20" cy="20" r="15" fill="none" stroke="var(--color-lunas)" strokeWidth="5"
-          strokeDasharray={`${pct * c} ${c}`} strokeLinecap="round" style={{ transition: "stroke-dasharray 0.5s ease" }} />
+    <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0, filter: "drop-shadow(0 10px 18px rgba(4,30,70,.35))" }}>
+      <svg viewBox="0 0 100 100" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }} aria-hidden="true">
+        <circle cx="50" cy="50" r="44" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.28)" strokeWidth="3" />
+        <circle cx="50" cy="50" r="44" fill="none" stroke="#fff" strokeWidth="3"
+          strokeDasharray={`${(pct / 100) * c} ${c}`} strokeLinecap="round"
+          style={{ transition: "stroke-dasharray 0.6s ease" }} />
       </svg>
-      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-        <span style={{ fontSize: 13, fontWeight: 800, color: "var(--color-lunas)", fontFamily: "JetBrains Mono, monospace" }}>{Math.round(pct * 100)}%</span>
-        <span style={{ fontSize: 13, color: "var(--color-txt3)" }}>lunas</span>
+      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#fff" }}>
+        <span className="mono" style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.1 }}>{pct}%</span>
+        <span style={{ fontSize: 10 }}>lunas</span>
       </div>
     </div>
   );
@@ -65,6 +72,71 @@ export default function DashboardView() {
   const bulanLabel = `${MONTHS[activeBulan - 1]} ${activeTahun}`;
   const now = new Date();
   const isCurrentMonth = activeBulan === now.getMonth() + 1 && activeTahun === now.getFullYear();
+  const totalPelangganBulanIni = lunas.length + totalBelumCount;
+  const pctLunas = totalPelangganBulanIni > 0 ? Math.round((lunas.length / totalPelangganBulanIni) * 100) : 0;
+
+  // Bulan sungguhan sekarang (independen dari bulan yang sedang DILIHAT) —
+  // titik referensi isMenunggak(), sama seperti TagihanView (fix v1.4.2).
+  const { bulan: bulanSekarang, tahun: tahunSekarang } = getBulanTahunAktif();
+
+  // Apakah bulan yang sedang DILIHAT sudah lewat batas aman pembayaran, dilihat
+  // dari hari ini. Rumus identik dengan TagihanView (allTagihan). Dipakai HANYA
+  // untuk visibilitas: member yang belum dientry baru masuk daftar jika ini
+  // true — kalau belum lewat batas, TagihanView tidak menampilkan mereka sama
+  // sekali, jadi Dashboard pun tidak.
+  const menunggakBulanIni = isMenunggak(activeBulan, activeTahun, bulanSekarang, tahunSekarang);
+
+  // Fase periode tagihan bulan yang sedang DILIHAT (v1.8.0). Hanya untuk LABEL/subjudul —
+  // angka kartu tidak berubah. fase === "lewat-batas" ⇔ menunggakBulanIni (invarian diuji).
+  const fase = getFasePeriodeTagihan(activeBulan, activeTahun, bulanSekarang, tahunSekarang);
+  // Pil baris daftar dari matriks status (getStatusTampil) — sumber yang sama dengan Tagihan/Entry.
+  const statusBarisDitagih = getStatusTampil("belum", true, fase);
+  const statusBarisBelumDientry = getStatusTampil("belum", false, fase);
+
+  // "Perlu ditindaklanjuti" — tagihan nyata berstatus belum bayar ("Ditagih"/"Menunggak")
+  // + member yang belum dientry — ikut daftar sejak fase 'periode' (keputusan pemilik 2026-10-14;
+  // sama seperti TagihanView): fase 'periode' → "Perlu Dientry", 'lewat-batas' → Menunggak + penanda. LABEL tiap baris
+  // berasal dari getStatusTampil() — sumber yang sama dengan TagihanCard — sehingga
+  // pelanggan yang sama tidak pernah berlabel beda antara Dashboard dan
+  // Tagihan. Tidak membangun objek Tagihan virtual penuh (itu tugas
+  // TagihanView); cukup identitas + nominal untuk satu baris ringkas.
+  type TodoItem =
+    | { kind: "ditagih"; key: string; nama: string; no: string; rt: string; total: number }
+    | { kind: "belum-dientry"; key: string; nama: string; no: string; rt: string; member: Member };
+
+  const todoItems: TodoItem[] = [
+    ...ditagih.map((t): TodoItem => ({
+      kind: "ditagih",
+      key: t.id || `${t.memberId}-${t.bulan}-${t.tahun}`,
+      nama: t.memberNama,
+      no: t.memberNomorSambungan,
+      rt: t.memberRT,
+      total: t.total,
+    })),
+    ...(fase !== "belum-periode" ? membersBelumInput : []).map((m): TodoItem => ({
+      kind: "belum-dientry",
+      key: m.id!,
+      nama: m.nama,
+      no: m.nomorSambungan,
+      rt: m.rt,
+      member: m,
+    })),
+  ].sort((a, b) => {
+    // Urutan sama dengan TagihanView: yang belum dientry (Perlu Dientry / Menunggak) di atas,
+    // lalu yang sudah dientry tapi belum bayar (Ditagih).
+    const rank = (x: TodoItem) => (x.kind === "belum-dientry" ? 0 : 1);
+    return rank(a) - rank(b);
+  });
+  const todoPreview = todoItems.slice(0, 4);
+
+  // Tier berbasis tanggal: semua tagihan di sini satu bulan, jadi "lewat batas" berlaku untuk semuanya sekaligus.
+  // Menunggak = belum tercatat bayar setelah lewat batas (sudah dientry maupun belum dientry); sebelum batas = Ditagih.
+  const jumlahDitagihTier = menunggakBulanIni ? 0 : ditagih.length;
+  const nominalDitagihTier = menunggakBulanIni ? 0 : nominalDitagih;
+  const jumlahMenunggak = menunggakBulanIni ? ditagih.length + membersBelumInput.length : 0;
+  // Ketuk baris → Tagihan; baris belum-dientry → Entry (kecuali viewer, yang tidak punya akses Entry).
+  const goTodo = (item: TodoItem) =>
+    router.push(item.kind === "belum-dientry" && userRole?.role !== "viewer" ? "/entry" : "/tagihan");
 
   return (
     <div className="col-12 animate-fade-in-up">
@@ -75,83 +147,171 @@ export default function DashboardView() {
         </div>
       )}
 
-      {/* Ringkasan utama */}
-      <div className="card" style={{ padding: 16 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      {/* Hero — kartu ringkasan utama biru tua bergradasi */}
+      <div className="card" style={{
+        padding: "22px 22px 20px", color: "#fff", border: "none",
+        background: "var(--gradient-hero)",
+        boxShadow: "0 34px 64px -20px rgba(18,104,196,.55)",
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
           <div className="flex-min">
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>
-              Total Terkumpul — {bulanLabel}
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 900, color: "var(--color-lunas)", fontFamily: "JetBrains Mono, monospace", lineHeight: 1.1 }}>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,.8)" }}>Total Terkumpul — {bulanLabel}</div>
+            <div className="mono" style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-1px", margin: "4px 0 10px", lineHeight: 1.05 }}>
               {formatRp(totalTerkumpul)}
             </div>
-            <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4 }}>
-              {lunas.length} lunas · {totalBelumCount} belum bayar
-            </div>
-            {totalOps > 0 && (
-              <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>
-                Bersih: <span style={{ fontFamily: "JetBrains Mono, monospace", fontWeight: 700, color: pendapatanBersih >= 0 ? "var(--color-lunas)" : "var(--color-belum)" }}>{formatRp(pendapatanBersih)}</span>
-              </div>
+            {totalOps > 0 ? (
+              <span style={{ display: "inline-flex", fontSize: 12, fontWeight: 600, padding: "6px 11px", borderRadius: 99, background: "rgba(255,255,255,.16)", border: "1px solid rgba(255,255,255,.28)" }}>
+                Bersih {formatRp(pendapatanBersih)} setelah operasional
+              </span>
+            ) : (
+              <span style={{ display: "inline-flex", fontSize: 12, fontWeight: 600, padding: "6px 11px", borderRadius: 99, background: "rgba(255,255,255,.16)", border: "1px solid rgba(255,255,255,.28)" }}>
+                {lunas.length} lunas · {totalBelumCount} belum bayar
+              </span>
             )}
           </div>
-          <DonutChart lunas={lunas.length} belum={totalBelumCount} />
+          <OrbGauge pct={pctLunas} />
+        </div>
+
+        <div style={{ height: 9, borderRadius: 5, background: "rgba(255,255,255,.2)", margin: "18px 0 10px", overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${pctLunas}%`, borderRadius: 5, background: "linear-gradient(90deg,#5EEAD4,#D1FAE5)", transition: "width 0.6s ease" }} />
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+          <span><b className="mono">{lunas.length}</b> dari {totalPelangganBulanIni} pelanggan lunas</span>
+          <span>Sisa <b className="mono">{totalBelumCount}</b></span>
         </div>
       </div>
 
-      {/* 3 stat cards */}
-      {[
-        {
-          icon: <CheckCircle2 size={18} />, color: "var(--color-lunas)",
-          label: "Sudah Lunas", value: `${lunas.length} pelanggan`,
-          sub: lunas.length > 0 ? formatRp(totalTerkumpul) : "Belum ada yang lunas",
-        },
-        {
-          icon: <Clock size={18} />, color: "var(--color-tunggakan)",
-          label: "Ditagih (Belum Bayar)", value: `${ditagih.length} pelanggan`,
-          sub: ditagih.length > 0 ? `${formatRp(nominalDitagih)} menunggu pembayaran` : "Semua tagihan sudah lunas",
-        },
-        {
-          icon: <AlertTriangle size={18} />, color: "var(--color-belum)",
-          label: "Belum Dientry", value: `${membersBelumInput.length} pelanggan`,
-          sub: membersBelumInput.length > 0 ? "Belum ada tagihan tercatat" : "Semua sudah dientry",
-        },
-        {
-          icon: <Droplets size={18} />, color: "var(--color-accent)",
-          label: "Total Pemakaian", value: formatM3(totalM3),
-          sub: tagihan.length > 0 ? `Rata-rata ${formatM3(Math.round(totalM3 / tagihan.length))}/pelanggan` : "Belum ada data",
-        },
-      ].map((item) => (
-        <div key={item.label} className="card" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ width: 38, height: 40, borderRadius: 10, background: item.color + "20", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: item.color }}>
-            {item.icon}
+      {/* Grid tile statistik */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        {[
+          {
+            icon: <CheckCircle2 size={18} />, color: "var(--color-lunas)",
+            label: "Lunas", value: lunas.length,
+            sub: lunas.length > 0 ? formatRp(totalTerkumpul) : "Belum ada",
+          },
+          {
+            icon: <Clock size={18} />, color: "var(--color-tunggakan)",
+            label: "Ditagih", value: jumlahDitagihTier,
+            sub: jumlahDitagihTier > 0 ? formatRp(nominalDitagihTier) : "Tidak ada",
+          },
+          {
+            icon: <CalendarX size={18} />, color: "var(--color-belum)",
+            label: "Menunggak", value: jumlahMenunggak,
+            sub: jumlahMenunggak > 0 ? (nominalDitagih > 0 ? `${formatRp(nominalDitagih)} lewat batas` : "Lewat batas bayar") : "Tidak ada",
+          },
+          {
+            icon: <AlertTriangle size={18} />, color: "var(--color-belum)",
+            label: "Belum dientry", value: membersBelumInput.length,
+            sub: membersBelumInput.length > 0 ? SUB_BELUM_DIENTRY[fase] : "Semua sudah",
+          },
+          {
+            icon: <Gauge size={18} />, color: "var(--color-accent)", wide: true,
+            label: "Pemakaian", value: `${formatM3(totalM3)}`,
+            sub: tagihan.length > 0 ? `Rata-rata ${formatM3(Math.round(totalM3 / tagihan.length))}` : "Belum ada data",
+          },
+        ].map((item) => (
+          <div
+            key={item.label}
+            className="card card-pad"
+            style={{ "--c": item.color, ...(item.wide ? { gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 14 } : {}) } as React.CSSProperties}
+          >
+            <span style={{
+              width: 38, height: 38, borderRadius: 14, display: "flex", alignItems: "center",
+              justifyContent: "center", color: "#fff", marginBottom: item.wide ? 0 : 12, background: item.color, flexShrink: 0,
+              boxShadow: `0 10px 18px -7px ${item.color}`,
+            }}>
+              {item.icon}
+            </span>
+            <div>
+              <div style={{ fontSize: 12, color: "var(--color-txt3)" }}>{item.label}</div>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 700, marginTop: 2, letterSpacing: "-0.5px", color: "var(--color-txt)" }}>
+                {item.value}
+              </div>
+              <div style={{ fontSize: 11, color: "var(--color-txt3)", marginTop: 2 }}>{item.sub}</div>
+            </div>
           </div>
-          <div className="flex-min">
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{item.label}</div>
-            <div style={{ fontSize: 16, fontWeight: 800, color: item.color, fontFamily: "JetBrains Mono, monospace" }}>{item.value}</div>
-            <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 1 }}>{item.sub}</div>
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
 
       {/* Pelanggan aktif (admin) */}
       {userRole?.role === "admin" && (
-        <div className="card" style={{ padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Pelanggan Aktif</div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--color-txt)", fontFamily: "JetBrains Mono, monospace" }}>{membersAktifBulanIni.length} orang</div>
-            <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 1 }}>
-              {tagihan.length > 0 ? `${tagihan.length} sudah diinput bulan ini` : "Belum ada entry bulan ini"}
+        <div className="card row-8" style={{ padding: "14px 16px", alignItems: "center", justifyContent: "space-between" }}>
+          <div className="flex-min">
+            <div className="label-sm" style={{ marginTop: 0 }}>Pelanggan Aktif</div>
+            <div className="mono" style={{ fontSize: 19, fontWeight: 800, color: "var(--color-txt)" }}>{membersAktifBulanIni.length} orang</div>
+            <div className="label-sm">
+              {tagihan.length > 0 ? `${tagihan.length} sudah diinput` : "Belum ada entry"}
               {membersAktif.length !== membersAktifBulanIni.length && ` · ${membersAktif.length} total saat ini`}
             </div>
           </div>
-          <TrendingUp size={28} style={{ color: "var(--color-txt3)", opacity: 0.5 }} />
+          <TrendingUp size={28} className="icon-muted" style={{ opacity: 0.5, flexShrink: 0 }} />
         </div>
       )}
 
+      {/* Perlu ditindaklanjuti */}
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "0 2px 12px" }}>
+          <span style={{ fontSize: 16, fontWeight: 800, letterSpacing: "-0.3px", color: "var(--color-txt)" }}>Perlu ditindaklanjuti</span>
+          {todoItems.length > 0 && (
+            <button
+              onClick={() => router.push("/tagihan")}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-primary)", fontSize: 12, fontWeight: 700 }}
+            >
+              Lihat semua
+            </button>
+          )}
+        </div>
+
+        {todoPreview.length === 0 ? (
+          <div className="card empty-state-lg">
+            <p style={{ fontSize: 13, margin: 0 }}>Tidak ada tagihan yang perlu ditindaklanjuti untuk {bulanLabel}.</p>
+          </div>
+        ) : (
+          <div className="card">
+            {todoPreview.map((item, i) => (
+              <div
+                key={item.key}
+                className="row-10"
+                role="button"
+                tabIndex={0}
+                onClick={() => goTodo(item)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goTodo(item); } }}
+                style={{
+                  alignItems: "center", padding: 14, cursor: "pointer",
+                  borderTop: i > 0 ? "1px solid var(--color-border)" : undefined,
+                }}
+              >
+                <Avatar name={item.nama} size={40} />
+                <div className="flex-min">
+                  <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {item.nama}
+                  </div>
+                  <div className="label-sm" style={{ marginTop: 1 }}>No. {item.no} · RT {item.rt}</div>
+                </div>
+                <div style={{ display: "grid", gap: 4, justifyItems: "end", flexShrink: 0 }}>
+                  {item.kind === "ditagih" ? (
+                    <>
+                      <b className="mono" style={{ fontSize: 13, color: "var(--color-txt)" }}>{formatRp(item.total)}</b>
+                      <TierPill tier={statusBarisDitagih.tier} label={statusBarisDitagih.label} />
+                    </>
+                  ) : (
+                    <>
+                      {statusBarisBelumDientry.penanda && (
+                        <span className="label-sm" style={{ marginTop: 0 }}>{statusBarisBelumDientry.penanda}</span>
+                      )}
+                      <TierPill tier={statusBarisBelumDientry.tier} label={statusBarisBelumDientry.label} />
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Shortcut entry */}
       {isCurrentMonth && (
-        <button className="btn-primary" style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-          onClick={() => router.push("/entry")}>
+        <button className="btn-primary" onClick={() => router.push("/entry")}>
           Entry / Catat Iuran Bulan Ini <ArrowRight size={17} />
         </button>
       )}

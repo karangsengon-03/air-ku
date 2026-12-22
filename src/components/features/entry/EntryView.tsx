@@ -1,10 +1,13 @@
 "use client";
 import { useState, useCallback, useRef } from "react";
-import { ChevronLeft, CheckCircle2, RefreshCw, Zap, Gauge, CreditCard, FileText, Info } from "lucide-react";
+import { ChevronLeft, RefreshCw, Zap, Gauge, CreditCard, FileText } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { toast } from "@/lib/toast";
-import { getLastMeter, saveTagihan, saveActivityLog, getLatestHargaHistoryId, deleteTagihan, updateTagihanStatus } from "@/lib/db";
-import { hitungTagihan, formatRp, isMemberTerdaftarSaatPeriode } from "@/lib/helpers";
+import { getLastMeter, saveTagihan, getLatestHargaHistoryId, deleteTagihan, updateTagihanStatus } from "@/lib/db";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
+import { KODE_TAGIHAN_GANDA, type InfoMeter } from "@/lib/tagihan";
+import { handleFirebaseError } from "@/lib/firebase-errors";
+import { hitungTagihan, formatRp, formatM3, isMemberTerdaftarSaatPeriode, getBulanTahunAktif, getStatusTagihan, getFasePeriodeTagihan, getStatusTampil } from "@/lib/helpers";
 import { MONTHS } from "@/lib/constants";
 import { Member, Tagihan } from "@/types";
 import MemberSelector from "./MemberSelector";
@@ -12,42 +15,48 @@ import QuickPayForm from "./QuickPayForm";
 import MeterForm from "./MeterForm";
 import EntrySuccess from "./EntrySuccess";
 import EntryAlreadyPaid from "./EntryAlreadyPaid";
+import Segmented, { type SegOption } from "@/components/ui/Segmented";
+import Banner from "@/components/ui/Banner";
+import Avatar from "@/components/ui/Avatar";
+import EmptyState from "@/components/ui/EmptyState";
 
 type EntryMode = "meter" | "quickpay";
 type StatusEntry = "lunas" | "belum"; // lunas = langsung lunas, belum = catat tagihan dulu
+type SavedResult = {
+  nama: string; total: number; status: StatusEntry; isRata: boolean;
+  meterAwal: number; meterAkhir: number; pemakaian: number;
+};
 
-function StepDot({ active, done, label }: { active: boolean; done: boolean; label: string }) {
-  return (
-    <div style={{
-      width: 26, height: 26, borderRadius: "50%", display: "flex", alignItems: "center",
-      justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0,
-      background: done ? "var(--color-lunas)" : active ? "var(--color-primary)" : "var(--color-border)",
-      color: done || active ? "white" : "var(--color-txt3)",
-    }}>
-      {done ? <CheckCircle2 size={13} /> : label}
-    </div>
-  );
-}
+const MODE_OPTIONS: SegOption<EntryMode>[] = [
+  { key: "quickpay", label: "Iuran Rata", icon: <Zap size={15} /> },
+  { key: "meter", label: "Meter Air", icon: <Gauge size={15} /> },
+];
+const STATUS_OPTIONS: SegOption<StatusEntry>[] = [
+  { key: "lunas", label: "Langsung Lunas", icon: <CreditCard size={15} />, tone: "lunas" },
+  { key: "belum", label: "Catat Tagihan", icon: <FileText size={15} />, tone: "tagihan" },
+];
 
 export default function EntryView() {
-  const { settings, activeBulan, activeTahun, userRole, showConfirm, members, tagihan } = useAppStore();
-  const isAdmin = userRole?.role === "admin";
+  const { settings, activeBulan, activeTahun, userRole, showConfirm, members, tagihan, settingsLoaded, tagihanDimuat } = useAppStore();
+  // Urusan tagihan (catat, tandai lunas, hapus) sama untuk admin dan penagih.
+  const isStaff = userRole?.role === "admin" || userRole?.role === "penagih";
+  // Jangan simpan sebelum tarif dan daftar tagihan bulan ini benar-benar termuat.
+  const dataBelumSiap = settingsLoaded === false || tagihanDimuat === false;
   const isLocked = settings.globalLock;
   const modePembayaran = settings.modePembayaran ?? "per_member";
 
-  // StatusEntry: ikuti mode global jika bukan per_member
-  const defaultStatus: StatusEntry =
-    modePembayaran === "global_tagihan" ? "belum" : "lunas";
-  const [statusEntry, setStatusEntry] = useState<StatusEntry>(defaultStatus);
+  // Status & mode DITURUNKAN dari pengaturan setiap render: pengaturan yang baru termuat belakangan tetap berlaku.
   const statusIsLocked = modePembayaran !== "per_member"; // jika global, toggle disembunyikan
+  const [pilihanStatus, setStatusEntry] = useState<StatusEntry>("lunas");
+  const statusEntry: StatusEntry = statusIsLocked
+    ? (modePembayaran === "global_tagihan" ? "belum" : "lunas")
+    : pilihanStatus;
 
-  // Mode awal entry: ikuti setting global jika mode = "global", else bebas pilih
-  const defaultMode: EntryMode = settings.modeTarif === "global"
-    ? (settings.modeTarifGlobal === "rata" ? "quickpay" : "meter")
-    : "quickpay";
-
-  const [entryMode, setEntryMode] = useState<EntryMode>(defaultMode);
   const modeIsLocked = settings.modeTarif === "global"; // jika global, toggle disembunyikan
+  const [pilihanMode, setEntryMode] = useState<EntryMode>("quickpay");
+  const entryMode: EntryMode = modeIsLocked
+    ? (settings.modeTarifGlobal === "rata" ? "quickpay" : "meter")
+    : pilihanMode;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [search, setSearch] = useState("");
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
@@ -56,12 +65,13 @@ export default function EntryView() {
   const [meterAkhir, setMeterAkhir] = useState<number | "">("");
   const [meterAwalAuto, setMeterAwalAuto] = useState(false);
   const [loadingMeter, setLoadingMeter] = useState(false);
+  const [infoMeter, setInfoMeter] = useState<InfoMeter | null>(null); // pencatatan meter terakhir (petunjuk di MeterForm)
   const [qpPreset, setQpPreset] = useState<number | null>(null);
   const [qpManual, setQpManual] = useState("");
   const [catatan, setCatatan] = useState("");
   const [sudahAda, setSudahAda] = useState<Tagihan | null>(null);
   const [saving, setSaving] = useState(false);
-  const [savedResult, setSavedResult] = useState<{ nama: string; total: number } | null>(null);
+  const [savedResult, setSavedResult] = useState<SavedResult | null>(null);
 
   const meterAkhirRef = useRef<HTMLInputElement>(null);
   const qpManualRef = useRef<HTMLInputElement>(null);
@@ -86,7 +96,7 @@ export default function EntryView() {
 
   const meterAwalNum = typeof meterAwal === "number" ? meterAwal : 0;
   const meterAkhirNum = typeof meterAkhir === "number" ? meterAkhir : 0;
-  const meterValid = typeof meterAwal === "number" && typeof meterAkhir === "number" && meterAkhir >= meterAwal;
+  const meterValid = typeof meterAwal === "number" && typeof meterAkhir === "number" && meterAwal >= 0 && meterAkhir >= meterAwal;
   const kalkulasi = meterValid ? hitungTagihan(meterAwalNum, meterAkhirNum, settings) : null;
 
   const bulanLabel = `${MONTHS[activeBulan - 1]} ${activeTahun}`;
@@ -102,8 +112,9 @@ export default function EntryView() {
     setSelectedMember(member);
     setMeterAwal(""); setMeterAkhir(""); setCatatan("");
     setMeterAwalAuto(false); setSudahAda(null); setSavedResult(null);
+    setInfoMeter(null);
     setQpPreset(null); setQpManual("");
-    setStatusEntry(modePembayaran === "global_tagihan" ? "belum" : "lunas"); // reset ke default tiap pilih member baru
+    setStatusEntry("lunas"); // reset ke default tiap pilih member baru
 
     const existing = tagihan.find((t) => t.memberId === member.id);
     setSudahAda(existing ?? null);
@@ -114,9 +125,13 @@ export default function EntryView() {
     if (entryMode === "meter") {
       setLoadingMeter(true);
       try {
-        const lastMeter = member.id ? await getLastMeter(member.id, activeBulan, activeTahun) : null;
-        if (lastMeter !== null) { setMeterAwal(lastMeter); setMeterAwalAuto(true); }
-        else { setMeterAwal(member.meterAwalPertama ?? ""); setMeterAwalAuto(false); }
+        const info = member.id ? await getLastMeter(member.id, activeBulan, activeTahun) : null;
+        setInfoMeter(info);
+        if (!info) setMeterAwal(member.meterAwalPertama ?? ""); // belum pernah ditagih
+        else if (info.meter !== null && info.bulanIuranRata === 0) { setMeterAwal(info.meter); setMeterAwalAuto(true); }
+        // Ada bulan iuran rata sesudah pencatatan terakhir: petugas mengisi sendiri agar tidak tertagih dua kali.
+      } catch {
+        toast.error("Meter terakhir gagal diambil — isi meter awal secara manual.");
       } finally {
         setLoadingMeter(false);
         setTimeout(() => meterAkhirRef.current?.focus(), 100);
@@ -124,7 +139,14 @@ export default function EntryView() {
     } else {
       setTimeout(() => qpManualRef.current?.focus(), 100);
     }
-  }, [activeBulan, activeTahun, entryMode, tagihan, modePembayaran, bulanLabel]);
+  }, [activeBulan, activeTahun, entryMode, tagihan, bulanLabel]);
+
+  const handleReset = () => {
+    setStep(1); setSelectedMember(null); setSearch("");
+    setMeterAwal(""); setMeterAkhir(""); setCatatan("");
+    setSudahAda(null); setSavedResult(null); setQpPreset(null); setQpManual("");
+    setInfoMeter(null);
+  };
 
   const handleSimpan = useCallback(async () => {
     if (!selectedMember?.id) return;
@@ -139,9 +161,12 @@ export default function EntryView() {
     if (isQp && !qpValid) { toast.error("Pilih nominal atau ketik 0 untuk pelanggan baru"); return; }
     if (!isQp && !meterValid) return;
     if (isLocked) { toast.error("Aplikasi sedang dikunci"); return; }
-
-    // Hanya admin yang bisa catat tagihan (belum bayar)
-    const statusFinal: "lunas" | "belum" = (!isAdmin && statusEntry === "belum") ? "lunas" : statusEntry;
+    if (!isStaff || dataBelumSiap) { toast.error("Data belum selesai dimuat. Coba lagi sebentar."); return; }
+    if (tagihan.some((t) => t.memberId === selectedMember.id)) {
+      toast.error(`${selectedMember.nama} sudah punya tagihan ${bulanLabel}.`);
+      return;
+    }
+    const statusFinal = statusEntry;
 
     const nominalLabel = isQp
       ? (qpIsZero ? "Rp 0 (pelanggan baru)" : formatRp(totalFinal))
@@ -151,20 +176,29 @@ export default function EntryView() {
       ? "Konfirmasi — Langsung Lunas"
       : "Konfirmasi — Catat Tagihan";
 
-    const konfirmasiPesan = statusFinal === "lunas"
-      ? `Catat pembayaran LUNAS:\n\nPelanggan: ${selectedMember.nama}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nTagihan akan disimpan dengan status LUNAS.`
-      : `Catat tagihan BELUM BAYAR:\n\nPelanggan: ${selectedMember.nama}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nStatus: DITAGIH — tandai lunas saat warga membayar.`;
+    // Label status dokumen yang akan tercatat mengikuti matriks (sebelum batas = DITAGIH, lewat batas = MENUNGGAK).
+    const { bulan: bulanKini, tahun: tahunKini } = getBulanTahunAktif();
+    const statusCatat = getStatusTampil("belum", true, getFasePeriodeTagihan(activeBulan, activeTahun, bulanKini, tahunKini)).label.toUpperCase();
 
-    const hargaHistoryId = await getLatestHargaHistoryId() ?? "default";
+    // Angka meter ikut ditampilkan supaya salah catat terlihat sebelum disimpan.
+    const barisMeter = isQp ? "" : `\nMeter: ${meterAwalNum} → ${meterAkhirNum} (${formatM3(kalkulasi?.pemakaian ?? 0)})`;
+    const konfirmasiPesan = statusFinal === "lunas"
+      ? `Catat pembayaran LUNAS:\n\nPelanggan: ${selectedMember.nama}${barisMeter}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nTagihan akan disimpan dengan status LUNAS.`
+      : `Catat tagihan BELUM BAYAR:\n\nPelanggan: ${selectedMember.nama}${barisMeter}\nTotal: ${nominalLabel}\nBulan: ${bulanLabel}\n\nStatus: ${statusCatat} — tandai lunas saat warga membayar.`;
+
     showConfirm(konfirmasiJudul, konfirmasiPesan,
       async () => {
         setSaving(true);
         try {
+          // Transaksi simpan memerlukan server; beri tahu segera bila perangkat offline.
+          if (!navigator.onLine) { toast.error("Tidak ada koneksi internet — entry BELUM tersimpan."); return; }
+          const hargaHistoryId = await getLatestHargaHistoryId() ?? "default";
           await saveTagihan({
             memberId: selectedMember.id!, memberNama: selectedMember.nama,
             memberNomorSambungan: selectedMember.nomorSambungan,
             memberDusun: selectedMember.dusun, memberRT: selectedMember.rt,
             bulan: activeBulan, tahun: activeTahun,
+            jenisEntry: isQp ? "rata" : "meter",
             meterAwal: isQp ? 0 : meterAwalNum, meterAkhir: isQp ? 0 : meterAkhirNum,
             pemakaian: isQp ? 0 : (kalkulasi?.pemakaian ?? 0),
             hargaHistoryId,
@@ -180,123 +214,118 @@ export default function EntryView() {
             entryOleh: userRole?.email ?? "",
             catatan: catatan + (isQp ? " [iuran rata]" : "") + (qpIsZero ? " [pelanggan baru]" : ""),
           });
-          await saveActivityLog(
+          void catatLogAman(
             statusFinal === "lunas" ? "entry_bayar" : "entry_tagihan",
             `${isQp ? "Iuran rata" : "Meter"} ${selectedMember.nama} — ${bulanLabel} — ${nominalLabel} [${statusFinal === "lunas" ? "LUNAS" : "DITAGIH"}]`,
-            userRole?.email ?? "", userRole?.role ?? "");
+            userRole);
           toast.success(`${selectedMember.nama} — ${statusFinal === "lunas" ? "Entry lunas berhasil!" : "Tagihan berhasil dicatat!"}`);
-          setSavedResult({ nama: selectedMember.nama, total: totalFinal });
+          setSavedResult({
+            nama: selectedMember.nama, total: totalFinal, status: statusFinal, isRata: isQp,
+            meterAwal: meterAwalNum, meterAkhir: meterAkhirNum, pemakaian: kalkulasi?.pemakaian ?? 0,
+          });
           setStep(3);
         } catch (err) {
-          console.error(err); toast.error("Gagal menyimpan. Coba lagi.");
+          console.error(err);
+          const code = (err as { code?: string } | null)?.code;
+          if (code === KODE_TAGIHAN_GANDA) { toast.error((err as Error).message); handleReset(); }
+          else toast.error(`Gagal menyimpan — ${handleFirebaseError(err)}`);
         } finally { setSaving(false); }
       });
   }, [selectedMember, entryMode, qpNominal, qpValid, qpIsZero, meterValid, kalkulasi,
     meterAwalNum, meterAkhirNum, activeBulan, activeTahun, bulanLabel, settings, catatan,
-    userRole, showConfirm, isLocked, statusEntry, isAdmin]);
+    userRole, showConfirm, isLocked, statusEntry, isStaff, dataBelumSiap, tagihan]);
 
   const handleHapus = useCallback(async (t: Tagihan) => {
-    if (!isAdmin || isLocked) return;
+    if (!isStaff || isLocked) return;
+    // Setelah entry dihapus pelanggan kembali TANPA dokumen — labelnya mengikuti matriks status (fase sekarang).
+    const { bulan: bulanKini, tahun: tahunKini } = getBulanTahunAktif();
+    const sesudahHapus = getStatusTampil("belum", false, getFasePeriodeTagihan(activeBulan, activeTahun, bulanKini, tahunKini));
+    const statusSesudahHapus = sesudahHapus.penanda ? `${sesudahHapus.label} (${sesudahHapus.penanda})` : sesudahHapus.label;
     showConfirm("Hapus Entry Bayar?",
-      `Hapus entry ${t.memberNama} — ${formatRp(t.total)}?\nStatus akan kembali ke Belum Bayar.\nAksi ini tidak bisa dibatalkan.`,
+      `Hapus entry ${t.memberNama} — ${formatRp(t.total)}?\nStatus akan kembali ke ${statusSesudahHapus}.\nAksi ini tidak bisa dibatalkan.`,
       async () => {
         try {
           await deleteTagihan(t.id!);
-          await saveActivityLog("hapus_entry",
-            `Hapus entry: ${t.memberNama} — ${bulanLabel}`,
-            userRole?.email ?? "", userRole?.role ?? "");
-          toast.success("Entry dihapus — status kembali Belum Bayar");
+          void catatLogAman("hapus_entry",
+            // Nominal & status ikut dicatat: setelah dihapus, hanya log ini jejaknya.
+            `Hapus entry: ${t.memberNama} — ${bulanLabel} (${formatRp(t.total)}, ${t.status === "lunas" ? "Lunas" : "belum bayar"})`,
+            userRole);
+          toast.success(`Entry dihapus — status kembali ${statusSesudahHapus}`);
           setSudahAda(null); setStep(1); setSelectedMember(null); setSearch("");
         } catch { toast.error("Gagal menghapus"); }
       }, true);
-  }, [isAdmin, isLocked, showConfirm, bulanLabel, userRole]);
+  }, [isStaff, isLocked, showConfirm, bulanLabel, userRole, activeBulan, activeTahun]);
 
   const handleTandaiLunasEntry = useCallback(async (t: Tagihan) => {
-    if (!isAdmin || isLocked) return;
+    if (!isStaff || isLocked) return;
     showConfirm(
       "Tandai Lunas",
       `Konfirmasi pembayaran:\n\nPelanggan: ${t.memberNama}\nTagihan: ${formatRp(t.total)}\nBulan: ${bulanLabel}\n\nWarga sudah membayar?`,
       async () => {
         try {
           await updateTagihanStatus(t.id!, "lunas");
-          await saveActivityLog("tandai_lunas",
+          void catatLogAman("tandai_lunas",
             `${t.memberNama} — ${bulanLabel} (${t.nomorTagihan || "manual"})`,
-            userRole?.email ?? "", userRole?.role ?? "");
+            userRole);
           toast.success(`${t.memberNama} — Tandai lunas berhasil!`);
           setSudahAda({ ...t, status: "lunas" });
         } catch { toast.error("Gagal memperbarui status."); }
       }
     );
-  }, [isAdmin, isLocked, showConfirm, bulanLabel, userRole]);
+  }, [isStaff, isLocked, showConfirm, bulanLabel, userRole]);
 
-  const handleReset = () => {
-    setStep(1); setSelectedMember(null); setSearch("");
-    setMeterAwal(""); setMeterAkhir(""); setCatatan("");
-    setSudahAda(null); setSavedResult(null); setQpPreset(null); setQpManual("");
-  };
+
+
+  // Hanya untuk tampilan bar simpan; handleSimpan tetap menghitung totalFinal sendiri.
+  const totalTampil = entryMode === "quickpay" ? qpNominal : (kalkulasi?.total ?? 0);
+  // Fase periode tagihan bulan yang dibuka (v1.8.0) — SUMBER TUNGGAL status di halaman Entry (hanya label;
+  // tidak memblokir apa pun: entry/bayar lebih awal sebelum periode tetap boleh).
+  const { bulan: bulanSekarang, tahun: tahunSekarang } = getBulanTahunAktif();
+  const fasePeriode = getFasePeriodeTagihan(activeBulan, activeTahun, bulanSekarang, tahunSekarang);
+  // "Menunggak" = fase lewat-batas — ekuivalen isMenunggak(); invarian diuji (helpers.test.ts, T2).
+  // Dipakai EntryAlreadyPaid & EntrySuccess agar label dokumen yang sudah ada tak menyimpang dari matriks.
+  const menunggakBulanIni = fasePeriode === "lewat-batas";
 
   return (
     <div className="col-12 animate-fade-in-up">
 
-      {/* Info mode */}
-      <div style={{
-        background: "rgba(3,105,161,0.07)", border: "1px solid rgba(3,105,161,0.2)",
-        borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "var(--color-txt2)", lineHeight: 1.6,
-      }}>
-        <span style={{ fontWeight: 700, color: "var(--color-primary)" }}>Cara kerja:</span>{" "}
-        Pilih pelanggan → Input nominal → Simpan. Entry bayar otomatis tercatat <strong>Lunas</strong>.
-        Belum entry = Belum Bayar. Tidak perlu langkah tambahan.
-      </div>
-
-      {/* Entry mode toggle — hanya tampil jika mode per_pelanggan */}
-      {modeIsLocked ? (
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          padding: "10px 14px", borderRadius: 10, border: "1px solid var(--color-border)",
-          background: "var(--color-bg)", fontSize: 13, color: "var(--color-txt3)", fontWeight: 600,
-        }}>
-          {entryMode === "quickpay" ? <Zap size={14} /> : <Gauge size={14} />}
-          Mode Global: {entryMode === "quickpay" ? "Iuran Rata" : "Meter Air"}
-          <span style={{ fontSize: 11, marginLeft: 4 }}>(diatur di Pengaturan)</span>
-        </div>
-      ) : (
-        <div style={{ display: "flex", borderRadius: 10, overflow: "hidden", border: "1px solid var(--color-border)" }}>
-          {([
-            { key: "quickpay", label: "Iuran Rata", icon: Zap },
-            { key: "meter", label: "Meter Air", icon: Gauge },
-          ] as { key: EntryMode; label: string; icon: typeof Zap }[]).map((m) => (
-            <button key={m.key} onClick={() => { setEntryMode(m.key); handleReset(); }}
-              style={{
-                flex: 1, padding: "10px 12px", fontSize: 13, fontWeight: 700, border: "none", cursor: "pointer",
-                background: entryMode === m.key ? "var(--color-primary)" : "var(--color-bg)",
-                color: entryMode === m.key ? "white" : "var(--color-txt3)",
-              }}>
-              {m.label}
-            </button>
-          ))}
-        </div>
+      {/* Cara kerja — hanya di langkah pilih pelanggan */}
+      {step === 1 && (
+        <Banner tone="info">
+          <strong>Cara kerja:</strong> Pilih pelanggan → Input nominal → Simpan. Entry bayar otomatis tercatat <strong>Lunas</strong>.
+          Pelanggan yang belum dientry berstatus <strong>Perlu Dientry</strong> (nominal Rp 0) sampai Anda mengentry-nya.
+        </Banner>
       )}
 
-      {/* Step indicator */}
-      <div style={{ display: "flex", alignItems: "center" }}>
-        <StepDot active={step === 1} done={step > 1} label="1" />
-        <div style={{ flex: 1, height: 2, borderRadius: 2, background: step > 1 ? "var(--color-lunas)" : "var(--color-border)", margin: "0 6px" }} />
-        <StepDot active={step === 2} done={step > 2} label="2" />
-        <div style={{ flex: 1, height: 2, borderRadius: 2, background: step > 2 ? "var(--color-lunas)" : "var(--color-border)", margin: "0 6px" }} />
-        <StepDot active={step === 3} done={false} label="3" />
+      {/* Mode entry — toggle hanya tampil jika mode per_pelanggan, selain itu info mode global */}
+      {modeIsLocked ? (
+        <Banner tone="info" icon={entryMode === "quickpay" ? Zap : Gauge}>
+          Mode Global: <strong>{entryMode === "quickpay" ? "Iuran Rata" : "Meter Air"}</strong>{" "}
+          <span style={{ opacity: 0.75 }}>(diatur di Pengaturan)</span>
+        </Banner>
+      ) : (
+        <Segmented
+          options={MODE_OPTIONS}
+          value={entryMode}
+          onChange={(k) => { setEntryMode(k); handleReset(); }}
+          ariaLabel="Mode entry"
+        />
+      )}
+
+      {/* Indikator langkah */}
+      <div className="steps" role="img" aria-label={`Langkah ${step} dari 3`}>
+        <i className="on" />
+        <i className={step >= 2 ? "on" : undefined} />
+        <i className={step >= 3 ? "on" : undefined} />
       </div>
 
       {/* STEP 1: Pilih Pelanggan */}
       {step === 1 && (
         <>
           {membersBelumTerdaftar > 0 && (
-            <div style={{
-              display: "flex", alignItems: "center", gap: 6, padding: "8px 12px",
-              borderRadius: 8, background: "rgba(146,64,14,0.08)", fontSize: 13, color: "var(--color-tunggakan)",
-            }}>
-              <Info size={13} />
+            <Banner tone="warn">
               {membersBelumTerdaftar} pelanggan belum terdaftar pada {bulanLabel}, tidak ditampilkan di sini.
-            </div>
+            </Banner>
           )}
           <MemberSelector
             search={search}
@@ -304,6 +333,7 @@ export default function EntryView() {
             members={membersAktif}
             tagihan={tagihan}
             bulanLabel={bulanLabel}
+            fase={fasePeriode}
             onSelect={handleSelectMember}
           />
         </>
@@ -313,34 +343,40 @@ export default function EntryView() {
       {step === 2 && selectedMember && (
         <div className="col-12">
           {/* Info pelanggan terpilih */}
-          <div className="card" style={{ padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <p style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)" }}>{selectedMember.nama}</p>
-              <p style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>
-                No. {selectedMember.nomorSambungan} · {selectedMember.dusun} RT {selectedMember.rt}
-              </p>
+          <div className="card" style={{ padding: 14 }}>
+            <div className="row-10" style={{ alignItems: "center" }}>
+              <Avatar name={selectedMember.nama} size={44} />
+              <div className="flex-min">
+                <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {selectedMember.nama}
+                </div>
+                <div className="label-sm" style={{ marginTop: 1 }}>
+                  No. {selectedMember.nomorSambungan} · {selectedMember.dusun} RT {selectedMember.rt}
+                </div>
+              </div>
+              <button
+                className="btn-ghost"
+                style={{ color: "var(--color-primary-text)", fontWeight: 700, flexShrink: 0 }}
+                onClick={() => { setStep(1); setSelectedMember(null); setSudahAda(null); }}
+              >
+                <ChevronLeft size={15} /> Ganti
+              </button>
             </div>
-            <button
-              onClick={() => { setStep(1); setSelectedMember(null); setSudahAda(null); }}
-              style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13, color: "var(--color-primary)", background: "none", border: "none", cursor: "pointer" }}
-            >
-              <ChevronLeft size={13} /> Ganti
-            </button>
           </div>
 
           {/* #16b: Sudah ada entry → sub-komponen */}
           {sudahAda ? (
             <EntryAlreadyPaid
               sudahAda={sudahAda}
-              isAdmin={isAdmin}
+              isStaff={isStaff}
+              menunggak={menunggakBulanIni}
               onHapus={handleHapus}
               onTandaiLunas={handleTandaiLunasEntry}
               onReset={handleReset}
             />
           ) : loadingMeter ? (
-            <div className="empty-state">
-              <RefreshCw size={20} style={{ margin: "0 auto 8px" }} />
-              <p style={{ fontSize: 13 }}>Mengambil data meter...</p>
+            <div className="card">
+              <EmptyState icon={<RefreshCw size={30} className="spin-icon" />} title="Mengambil data meter..." />
             </div>
           ) : (
             <>
@@ -364,74 +400,71 @@ export default function EntryView() {
                   meterAwal={meterAwal}
                   meterAkhir={meterAkhir}
                   meterAwalAuto={meterAwalAuto}
+                  infoMeter={infoMeter}
                   kalkulasi={kalkulasi}
                   settings={settings}
                   meterAkhirRef={meterAkhirRef}
                   onMeterAwalChange={(v) => { setMeterAwal(v); setMeterAwalAuto(false); }}
                   onMeterAkhirChange={setMeterAkhir}
+                  onUseLastMeter={() => { if (infoMeter && infoMeter.meter !== null) { setMeterAwal(infoMeter.meter); setMeterAwalAuto(true); } }}
                 />
               )}
 
               {/* Catatan */}
-              <div>
-                <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "block", marginBottom: 6 }}>CATATAN (opsional)</label>
-                <textarea className="input-field" style={{ resize: "none" }} rows={2}
+              <label className="fld">
+                <span>Catatan (opsional)</span>
+                <textarea className="input-field" rows={2}
                   placeholder="cth: bayar tunai, lewat transfer, dll" value={catatan}
                   onChange={(e) => setCatatan(e.target.value)} />
-              </div>
+              </label>
 
-              {/* Toggle Status Entry — per member (admin only) atau info global */}
+              {/* Status Entry — per member (admin only) atau info global */}
               {statusIsLocked ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--color-border)", background: "var(--color-bg)", fontSize: 13, color: "var(--color-txt3)" }}>
-                  <Info size={14} />
-                  {modePembayaran === "global_lunas" ? "Mode Global: semua entry langsung Lunas" : "Mode Global: semua entry dicatat sebagai Ditagih"}
-                  <span style={{ fontSize: 11, marginLeft: 4 }}>(ubah di Pengaturan)</span>
-                </div>
-              ) : isAdmin ? (
-                <div>
-                  <label style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", display: "block", marginBottom: 6 }}>STATUS PEMBAYARAN</label>
-                  <div style={{ display: "flex", borderRadius: 10, overflow: "hidden", border: "1px solid var(--color-border)" }}>
-                    {([
-                      { val: "lunas" as StatusEntry, label: "Langsung Lunas", icon: <CreditCard size={14} />, color: "var(--color-lunas)" },
-                      { val: "belum" as StatusEntry, label: "Catat Tagihan", icon: <FileText size={14} />, color: "var(--color-tunggakan)" },
-                    ]).map((s) => (
-                      <button key={s.val} onClick={() => setStatusEntry(s.val)}
-                        style={{
-                          flex: 1, padding: "11px 8px", fontSize: 13, fontWeight: 700, border: "none", cursor: "pointer",
-                          display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                          background: statusEntry === s.val ? (s.val === "lunas" ? "rgba(21,128,61,0.15)" : "rgba(202,138,4,0.15)") : "var(--color-bg)",
-                          color: statusEntry === s.val ? s.color : "var(--color-txt3)",
-                          borderBottom: statusEntry === s.val ? `2px solid ${s.color}` : "2px solid transparent",
-                        }}>
-                        {s.icon} {s.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 6, lineHeight: 1.5 }}>
+                <Banner tone="info">
+                  {modePembayaran === "global_lunas" ? "Mode Global: semua entry langsung Lunas" : "Mode Global: semua entry dicatat sebagai Ditagih"}{" "}
+                  <span style={{ opacity: 0.75 }}>(ubah di Pengaturan)</span>
+                </Banner>
+              ) : (
+                <div className="fld">
+                  <span className="fld-label">Status pembayaran</span>
+                  <Segmented
+                    options={STATUS_OPTIONS}
+                    value={statusEntry}
+                    onChange={setStatusEntry}
+                    ariaLabel="Status pembayaran"
+                  />
+                  <p className="label-sm" style={{ margin: 0, lineHeight: 1.5 }}>
                     {statusEntry === "lunas"
                       ? "Warga sudah membayar — tagihan langsung tercatat Lunas."
                       : "Tagihan dicatat dulu — tandai Lunas saat warga membayar."}
                   </p>
                 </div>
-              ) : null}
+              )}
 
-              {/* Tombol Simpan */}
-              <button
-                className="btn-primary"
-                style={{
-                  width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                  background: statusEntry === "belum" ? "var(--color-tunggakan)" : undefined,
-                }}
-                disabled={saving || (entryMode === "quickpay" ? !qpValid : !meterValid) || isLocked}
-                onClick={handleSimpan}
-              >
-                {saving
-                  ? <><RefreshCw size={16} /> Menyimpan...</>
-                  : statusEntry === "lunas"
-                    ? <><CreditCard size={16} /> Simpan — Langsung Lunas</>
-                    : <><FileText size={16} /> Simpan — Catat Tagihan</>
-                }
-              </button>
+              {/* Bar simpan: total + tombol Simpan */}
+              <div className="entry-bar">
+                <div>
+                  <small>Total</small>
+                  <span className="total mono">{formatRp(totalTampil)}</span>
+                </div>
+                <button
+                  className={`btn-primary${statusEntry === "belum" ? " btn-warn" : ""}`}
+                  disabled={saving || dataBelumSiap || (entryMode === "quickpay" ? !qpValid : !meterValid) || isLocked}
+                  onClick={handleSimpan}
+                >
+                  {saving ? (
+                    <><RefreshCw size={16} className="spin-icon" /> Menyimpan...</>
+                  ) : (
+                    <>
+                      {statusEntry === "lunas" ? <CreditCard size={18} /> : <FileText size={18} />}
+                      <span className="cta-label">
+                        <span className="cta-main">Simpan</span>
+                        <span className="cta-sub">{statusEntry === "lunas" ? "Langsung Lunas" : "Catat Tagihan"}</span>
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -443,6 +476,11 @@ export default function EntryView() {
           nama={savedResult.nama}
           bulanLabel={bulanLabel}
           total={savedResult.total}
+          tier={getStatusTagihan(savedResult.status, menunggakBulanIni)}
+          isRata={savedResult.isRata}
+          meterAwal={savedResult.meterAwal}
+          meterAkhir={savedResult.meterAkhir}
+          pemakaian={savedResult.pemakaian}
           onReset={handleReset}
         />
       )}

@@ -1,10 +1,15 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
 import { useState, useEffect } from "react";
-import { DollarSign, Plus, Trash2, Edit2, History, Zap, Gauge } from "lucide-react";
+import { Plus, Trash2, Edit2, History, Zap, Gauge } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { formatRp, formatTanggal } from "@/lib/helpers";
-import { updateSettings, saveHargaHistory, getHargaHistoryList, saveActivityLog } from "@/lib/db";
+import { updateSettings, saveHargaHistory, getHargaHistoryList } from "@/lib/db";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import { AppSettings, HargaHistory, UserRole, BlokTarif, TipeBlok, ModeTarif, ModePembayaran } from "@/types";
+import Segmented from "@/components/ui/Segmented";
+import EmptyState from "@/components/ui/EmptyState";
+import ModalPortal from "@/components/ui/ModalPortal";
 import SettingsSection from "./SettingsSection";
 
 interface TarifSectionProps {
@@ -18,6 +23,13 @@ interface BlokEdit {
   harga: string;
   tipe: TipeBlok;
 }
+
+// Teks pilihan mode pembayaran entry (sama seperti zip) — dipakai tampilan ringkas dan form ubah.
+const MODE_PEMBAYARAN_OPTS: { val: ModePembayaran; label: string; desc: string }[] = [
+  { val: "per_member", label: "Per Member", desc: "Admin pilih Langsung Lunas atau Catat Tagihan tiap entry" },
+  { val: "global_lunas", label: "Global — Langsung Lunas", desc: "Semua entry otomatis langsung Lunas" },
+  { val: "global_tagihan", label: "Global — Catat Tagihan", desc: "Semua entry otomatis Ditagih, tandai lunas terpisah" },
+];
 
 export default function TarifSection({ settings, userRole, showConfirm }: TarifSectionProps) {
   const [editing, setEditing] = useState(false);
@@ -84,6 +96,7 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
   };
 
   const handleSave = () => {
+    if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; }
     const a = parseInt(abonemen) || 0;
     if (a < 0) { toast.error("Abonemen tidak boleh negatif"); return; }
     for (let i = 0; i < bloks.length; i++) {
@@ -125,9 +138,9 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
             const label = b.tipe === "flat" ? `Flat ${formatRp(b.harga)}` : `${formatRp(b.harga)}/m³`;
             return `blok${i + 1}=${label}${b.batasAtas !== null ? `(s/d ${b.batasAtas}m³)` : "(∞)"}`;
           }).join(", ");
-          await saveActivityLog("ubah_tarif",
+          void catatLogAman("ubah_tarif",
             `Tarif diubah: abonemen=${formatRp(a)}, ${logDetail}, mode=${modeTarif}`,
-            userRole?.email || "", userRole?.role || "");
+            userRole);
           toast.success(`Tarif ${blokTarif.length} blok berhasil disimpan`);
           setEditing(false); setCatatan("");
         } catch { toast.error("Gagal menyimpan tarif"); }
@@ -151,162 +164,107 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
         { batasAtas: null, harga: settings.hargaBlok2, tipe: "per_m3" as TipeBlok },
       ];
 
+  const modeAktif = settings.modePembayaran ?? "per_member";
+  const modeAktifOpt = MODE_PEMBAYARAN_OPTS.find((m) => m.val === modeAktif) ?? MODE_PEMBAYARAN_OPTS[0];
+
   return (
-    <SettingsSection icon={<DollarSign size={18} />} title="Tarif Air" defaultOpen>
-      <div style={{ paddingTop: 12 }}>
-        {/* Tarif aktif display */}
-        <div style={{ background: "var(--color-bg)", borderRadius: 10, padding: "14px 16px", marginBottom: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt3)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Tarif Aktif</span>
-            <span style={{ fontSize: 13, color: "var(--color-txt3)" }}>{displayBlok.length} Blok</span>
+    <SettingsSection title="Tarif dan blok">
+      {editing ? (
+        <>
+          <div className="card card-pad">
+            <div className="fld">
+              <label className="fld-label" htmlFor="tarif-abonemen">Abonemen (Rp/bulan)</label>
+              <input id="tarif-abonemen" className="input-field mono" inputMode="numeric" value={abonemen}
+                onChange={(e) => setAbonemen(e.target.value.replace(/\D/g, ""))} />
+            </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingBottom: 8, borderBottom: "1px solid var(--color-border)" }}>
-            <span style={{ fontSize: 13, color: "var(--color-txt2)" }}>Abonemen/bulan</span>
-            <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--color-txt)" }}>{formatRp(settings.abonemen)}</span>
+
+          {/* Blok Tarif */}
+          <div className="mem-top">
+            <div className="set-grp" style={{ padding: 0 }}>Blok Pemakaian</div>
+            <button type="button" className="chip chip-tool" onClick={tambahBlok}>
+              <Plus size={14} aria-hidden="true" /> Tambah Blok
+            </button>
           </div>
-          {displayBlok.map((blok, idx) => {
-            const prevBatas = idx > 0 ? (displayBlok[idx - 1].batasAtas as number) : 0;
-            const rangeLabel = blok.batasAtas !== null ? `${prevBatas}–${blok.batasAtas} m³` : `> ${prevBatas} m³`;
-            const tipe = blok.tipe ?? "per_m3";
+          {bloks.map((blok, idx) => {
+            const isLast = idx === bloks.length - 1;
+            const prevBatas = idx > 0 ? (parseInt(bloks[idx - 1].batasAtas) || 0) : 0;
             return (
-              <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                <div>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-primary)" }}>Blok {idx + 1}</span>
-                  <span style={{ fontSize: 13, color: "var(--color-txt3)", marginLeft: 8 }}>{rangeLabel}</span>
-                  <span style={{
-                    marginLeft: 6, fontSize: 11, fontWeight: 700, padding: "1px 6px", borderRadius: 10,
-                    background: tipe === "flat" ? "rgba(202,138,4,0.12)" : "rgba(3,105,161,0.10)",
-                    color: tipe === "flat" ? "var(--color-tunggakan)" : "var(--color-primary)",
-                  }}>
-                    {tipe === "flat" ? "Flat" : "Per m³"}
-                  </span>
+              <div key={idx} className="card card-pad col-12">
+                <div className="mem-top">
+                  <b style={{ fontSize: 15, fontWeight: 800, color: "var(--color-txt)" }}>Blok {idx + 1}</b>
+                  {idx >= 2 && (
+                    <button type="button" className="ib-44 danger" aria-label={`Hapus blok ${idx + 1}`} onClick={() => hapusBlok(idx)}>
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
-                <span className="mono" style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt)" }}>
-                  {formatRp(blok.harga)}{tipe === "flat" ? "/bulan" : "/m³"}
-                </span>
+
+                {/* Range */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div className="fld">
+                    <span className="fld-label">Dari (m³)</span>
+                    <div className="input-field mono set-readonly">{idx === 0 ? "0" : String(prevBatas)}</div>
+                  </div>
+                  <div className="fld">
+                    {isLast ? (
+                      <>
+                        <span className="fld-label">Sampai (∞)</span>
+                        <div className="input-field mono set-readonly">∞</div>
+                      </>
+                    ) : (
+                      <>
+                        <label className="fld-label" htmlFor={`tarif-batas-${idx}`}>Sampai (m³)</label>
+                        <input id={`tarif-batas-${idx}`} className="input-field mono" inputMode="numeric"
+                          value={blok.batasAtas}
+                          onChange={(e) => updateBlok(idx, "batasAtas", e.target.value.replace(/\D/g, ""))}
+                          placeholder="cth: 10" />
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Tipe tarif toggle */}
+                <div className="fld">
+                  <span className="fld-label">Tipe Tarif</span>
+                  <Segmented<TipeBlok>
+                    ariaLabel={`Tipe tarif blok ${idx + 1}`}
+                    value={blok.tipe}
+                    onChange={(t) => updateBlok(idx, "tipe", t)}
+                    options={[
+                      { key: "per_m3", label: "Per m³", icon: <Gauge size={14} aria-hidden="true" /> },
+                      { key: "flat", label: "Flat/Tetap", icon: <Zap size={14} aria-hidden="true" /> },
+                    ]}
+                  />
+                </div>
+
+                {/* Harga */}
+                <div className="fld">
+                  <label className="fld-label" htmlFor={`tarif-harga-${idx}`}>
+                    {blok.tipe === "flat" ? "Harga Flat (Rp/bulan)" : "Harga (Rp/m³)"}
+                  </label>
+                  <input id={`tarif-harga-${idx}`} className="input-field mono" inputMode="numeric" value={blok.harga}
+                    onChange={(e) => updateBlok(idx, "harga", e.target.value.replace(/\D/g, ""))}
+                    placeholder={blok.tipe === "flat" ? "cth: 25000" : "cth: 3000"} />
+                </div>
               </div>
             );
           })}
-          {/* Mode tarif display */}
-          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--color-border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 13, color: "var(--color-txt2)" }}>Mode Entry</span>
-            <span style={{
-              fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 10,
-              background: "rgba(3,105,161,0.10)", color: "var(--color-primary)",
-            }}>
-              {settings.modeTarif === "global"
-                ? `Global (${settings.modeTarifGlobal === "meter" ? "Meter Air" : "Iuran Rata"})`
-                : "Per Pelanggan"}
-            </span>
-          </div>
-        </div>
 
-        {/* Edit form */}
-        {editing ? (
-          <div className="col-12">
-            <div>
-              <label className="section-label">Abonemen (Rp/bulan)</label>
-              <input className="input-field mono" inputMode="numeric" value={abonemen}
-                onChange={(e) => setAbonemen(e.target.value.replace(/\D/g, ""))} />
-            </div>
-
-            {/* Blok Tarif */}
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <label className="section-label" style={{ margin: 0 }}>Blok Pemakaian</label>
-                <button onClick={tambahBlok}
-                  style={{ fontSize: 13, fontWeight: 700, color: "var(--color-primary)", background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
-                  <Plus size={14} /> Tambah Blok
-                </button>
-              </div>
-              {bloks.map((blok, idx) => {
-                const isLast = idx === bloks.length - 1;
-                const prevBatas = idx > 0 ? (parseInt(bloks[idx - 1].batasAtas) || 0) : 0;
-                return (
-                  <div key={idx} style={{ background: "var(--color-bg)", border: "1px solid var(--color-border)", borderRadius: 10, padding: "14px 16px", marginBottom: 8 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-primary)" }}>Blok {idx + 1}</span>
-                      {idx >= 2 && (
-                        <button onClick={() => hapusBlok(idx)}
-                          style={{ color: "var(--color-belum)", background: "none", border: "none", cursor: "pointer", padding: 4 }}>
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Range */}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
-                      <div>
-                        <label className="section-label">Dari (m³)</label>
-                        <div className="input-field mono" style={{ fontSize: 13, height: 44, display: "flex", alignItems: "center", color: "var(--color-txt3)", userSelect: "none" }}>
-                          {idx === 0 ? "0" : String(prevBatas)}
-                        </div>
-                      </div>
-                      <div>
-                        <label className="section-label">{isLast ? "Sampai (∞)" : "Sampai (m³)"}</label>
-                        {isLast ? (
-                          <div className="input-field mono" style={{ fontSize: 13, height: 44, display: "flex", alignItems: "center", color: "var(--color-txt3)", userSelect: "none" }}>∞</div>
-                        ) : (
-                          <input className="input-field mono" inputMode="numeric"
-                            value={blok.batasAtas} style={{ fontSize: 13, height: 44 }}
-                            onChange={(e) => updateBlok(idx, "batasAtas", e.target.value.replace(/\D/g, ""))}
-                            placeholder="cth: 10" />
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Tipe tarif toggle */}
-                    <div style={{ marginBottom: 8 }}>
-                      <label className="section-label">Tipe Tarif</label>
-                      <div style={{ display: "flex", borderRadius: 8, overflow: "hidden", border: "1px solid var(--color-border)" }}>
-                        {(["per_m3", "flat"] as TipeBlok[]).map((t) => (
-                          <button key={t} onClick={() => updateBlok(idx, "tipe", t)}
-                            style={{
-                              flex: 1, padding: "10px 8px", fontSize: 13, fontWeight: 700,
-                              border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                              background: blok.tipe === t ? "var(--color-primary)" : "var(--color-bg)",
-                              color: blok.tipe === t ? "white" : "var(--color-txt3)",
-                            }}>
-                            {t === "per_m3" ? <><Gauge size={13} /> Per m³</> : <><Zap size={13} /> Flat/Tetap</>}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Harga */}
-                    <div>
-                      <label className="section-label">
-                        {blok.tipe === "flat" ? "Harga Flat (Rp/bulan)" : "Harga (Rp/m³)"}
-                      </label>
-                      <input className="input-field mono" inputMode="numeric" value={blok.harga}
-                        onChange={(e) => updateBlok(idx, "harga", e.target.value.replace(/\D/g, ""))}
-                        placeholder={blok.tipe === "flat" ? "cth: 25000" : "cth: 3000"} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Mode Tarif Entry */}
-            <div>
-              <label className="section-label">Mode Entry Tarif</label>
-              <div style={{ display: "flex", borderRadius: 8, overflow: "hidden", border: "1px solid var(--color-border)" }}>
-                {([
-                  { val: "per_pelanggan", label: "Per Pelanggan" },
-                  { val: "global", label: "Global per Bulan" },
-                ] as { val: ModeTarif; label: string }[]).map((m) => (
-                  <button key={m.val} onClick={() => setModeTarif(m.val)}
-                    style={{
-                      flex: 1, padding: "10px 8px", fontSize: 13, fontWeight: 700,
-                      border: "none", cursor: "pointer",
-                      background: modeTarif === m.val ? "var(--color-primary)" : "var(--color-bg)",
-                      color: modeTarif === m.val ? "white" : "var(--color-txt3)",
-                    }}>
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <p style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 6, lineHeight: 1.5 }}>
+          {/* Mode Tarif Entry */}
+          <div className="card card-pad col-12">
+            <div className="fld">
+              <span className="fld-label">Mode Entry Tarif</span>
+              <Segmented<ModeTarif>
+                ariaLabel="Mode entry tarif"
+                value={modeTarif}
+                onChange={setModeTarif}
+                options={[
+                  { key: "per_pelanggan", label: "Per Pelanggan" },
+                  { key: "global", label: "Global per Bulan" },
+                ]}
+              />
+              <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)", lineHeight: 1.5 }}>
                 {modeTarif === "per_pelanggan"
                   ? "Admin/penagih pilih mode Iuran Rata atau Meter Air per pelanggan saat entry."
                   : "Semua entry bulan ini mengikuti mode yang dipilih di bawah."}
@@ -315,108 +273,167 @@ export default function TarifSection({ settings, userRole, showConfirm }: TarifS
 
             {/* Mode global (hanya tampil jika mode = global) */}
             {modeTarif === "global" && (
-              <div>
-                <label className="section-label">Mode Global Bulan Ini</label>
-                <div style={{ display: "flex", borderRadius: 8, overflow: "hidden", border: "1px solid var(--color-border)" }}>
-                  {([
-                    { val: "rata", label: "Iuran Rata", icon: <Zap size={13} /> },
-                    { val: "meter", label: "Meter Air", icon: <Gauge size={13} /> },
-                  ] as { val: "rata" | "meter"; label: string; icon: React.ReactNode }[]).map((m) => (
-                    <button key={m.val} onClick={() => setModeTarifGlobal(m.val)}
-                      style={{
-                        flex: 1, padding: "10px 8px", fontSize: 13, fontWeight: 700,
-                        border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                        background: modeTarifGlobal === m.val ? "var(--color-primary)" : "var(--color-bg)",
-                        color: modeTarifGlobal === m.val ? "white" : "var(--color-txt3)",
-                      }}>
-                      {m.icon}{m.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="fld">
+                <span className="fld-label">Mode Global Bulan Ini</span>
+                <Segmented<"rata" | "meter">
+                  ariaLabel="Mode global bulan ini"
+                  value={modeTarifGlobal}
+                  onChange={setModeTarifGlobal}
+                  options={[
+                    { key: "rata", label: "Iuran Rata", icon: <Zap size={14} aria-hidden="true" /> },
+                    { key: "meter", label: "Meter Air", icon: <Gauge size={14} aria-hidden="true" /> },
+                  ]}
+                />
               </div>
             )}
+          </div>
 
-            {/* Mode Pembayaran */}
-            <div>
-              <label className="section-label">Mode Pembayaran Entry</label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {([
-                  { val: "per_member" as ModePembayaran, label: "Per Member", desc: "Admin pilih Langsung Lunas atau Catat Tagihan tiap entry" },
-                  { val: "global_lunas" as ModePembayaran, label: "Global — Langsung Lunas", desc: "Semua entry otomatis langsung Lunas" },
-                  { val: "global_tagihan" as ModePembayaran, label: "Global — Catat Tagihan", desc: "Semua entry otomatis Ditagih, tandai lunas terpisah" },
-                ] as { val: ModePembayaran; label: string; desc: string }[]).map((m) => (
-                  <button key={m.val} onClick={() => setModePembayaran(m.val)}
-                    style={{
-                      padding: "11px 14px", borderRadius: 10, border: `1.5px solid ${modePembayaran === m.val ? "var(--color-primary)" : "var(--color-border)"}`,
-                      background: modePembayaran === m.val ? "rgba(3,105,161,0.08)" : "var(--color-bg)",
-                      textAlign: "left", cursor: "pointer",
-                    }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: modePembayaran === m.val ? "var(--color-primary)" : "var(--color-txt)" }}>{m.label}</div>
-                    <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>{m.desc}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {/* Mode Pembayaran */}
+          <div className="set-grp">Mode Pembayaran Entry</div>
+          <div className="col-10" role="group" aria-label="Mode pembayaran entry">
+            {MODE_PEMBAYARAN_OPTS.map((m) => {
+              const on = modePembayaran === m.val;
+              return (
+                <button key={m.val} type="button" className={`opt${on ? " on" : ""}`} aria-pressed={on} onClick={() => setModePembayaran(m.val)}>
+                  <span className="rd" aria-hidden="true" />
+                  <span style={{ flex: 1, minWidth: 0 }}><b>{m.label}</b><small>{m.desc}</small></span>
+                </button>
+              );
+            })}
+          </div>
 
-            <div>
-              <label className="section-label">Catatan Perubahan (opsional)</label>
-              <input className="input-field" placeholder="cth: penyesuaian tarif 2026" value={catatan} onChange={(e) => setCatatan(e.target.value)} />
-            </div>
-            <div className="row-8">
-              <button className="btn-secondary" style={{ flex: 1, height: 48 }} onClick={() => setEditing(false)} disabled={saving}>Batal</button>
-              <button className="btn-primary" style={{ flex: 2, height: 48 }} onClick={handleSave} disabled={saving}>
-                {saving ? "Menyimpan..." : "Simpan Tarif"}
-              </button>
+          <div className="card card-pad">
+            <div className="fld">
+              <label className="fld-label" htmlFor="tarif-catatan">Catatan Perubahan (opsional)</label>
+              <input id="tarif-catatan" className="input-field" placeholder="cth: penyesuaian tarif 2026" value={catatan} onChange={(e) => setCatatan(e.target.value)} />
             </div>
           </div>
-        ) : (
-          <button className="btn-secondary" style={{ width: "100%", height: 48 }} onClick={() => setEditing(true)}>
-            <Edit2 size={15} /> Ubah Tarif
-          </button>
-        )}
 
-        {/* History */}
-        <button onClick={loadHistory} style={{
-          marginTop: 10, width: "100%", padding: "10px", background: "none",
-          border: "none", cursor: "pointer", color: "var(--color-primary)",
-          fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-        }}>
-          <History size={14} />
-          {loadingHistory ? "Memuat..." : showHistory ? "Sembunyikan Riwayat" : "Lihat Riwayat Perubahan Tarif"}
-        </button>
+          <div className="entry-bar">
+            <button className="btn-secondary" style={{ flex: 1, height: 56 }} onClick={() => setEditing(false)} disabled={saving}>Batal</button>
+            <button className="btn-primary" style={{ flex: 2 }} onClick={handleSave} disabled={saving}>
+              {saving ? "Menyimpan..." : "Simpan Tarif"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Tarif aktif */}
+          <div className="card hero-set">
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,.8)" }}>Abonemen/bulan</div>
+            <div className="mono" style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-.8px", margin: "4px 0 12px", lineHeight: 1.05 }}>
+              {formatRp(settings.abonemen)}
+            </div>
+            <span className="hero-pill">Tarif Aktif · {displayBlok.length} Blok</span>
+          </div>
 
-        {showHistory && (
-          <div style={{ marginTop: 8, borderTop: "1px solid var(--color-border)", paddingTop: 10 }}>
-            {history.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--color-txt3)", textAlign: "center" }}>Belum ada riwayat perubahan.</p>
-            ) : history.map((h, i) => (
-              <div key={h.id || i} style={{ padding: "10px 12px", borderRadius: 8, marginBottom: 6, background: "var(--color-bg)", border: "1px solid var(--color-border)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                  <span style={{ fontSize: 13, color: "var(--color-txt3)" }}>{formatTanggal(h.tanggal)}</span>
-                  <span style={{ fontSize: 13, color: "var(--color-txt3)" }}>{h.diubahOleh}</span>
+          <div className="card">
+            {displayBlok.map((blok, idx) => {
+              const prevBatas = idx > 0 ? (displayBlok[idx - 1].batasAtas as number) : 0;
+              const rangeLabel = blok.batasAtas !== null ? `${prevBatas}–${blok.batasAtas} m³` : `> ${prevBatas} m³`;
+              const tipe = blok.tipe ?? "per_m3";
+              return (
+                <div key={idx} className="list-row set-static">
+                  <span className="set-txt">
+                    <b>
+                      Blok {idx + 1}{" "}
+                      <span className={`set-tag${tipe === "flat" ? " flat" : ""}`} style={{ marginLeft: 4 }}>{tipe === "flat" ? "Flat" : "Per m³"}</span>
+                    </b>
+                    <small>{rangeLabel}</small>
+                  </span>
+                  <b className="mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--color-txt)" }}>
+                    {formatRp(blok.harga)}{tipe === "flat" ? "/bulan" : "/m³"}
+                  </b>
                 </div>
-                {h.blokTarif && h.blokTarif.length > 0 ? (
-                  h.blokTarif.map((b, bi) => {
-                    const prevB = bi > 0 ? h.blokTarif![bi - 1].batasAtas : 0;
-                    const tipe = b.tipe ?? "per_m3";
-                    return (
-                      <div key={bi} className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>
-                        Blok {bi + 1} [{tipe === "flat" ? "Flat" : "Per m³"}]: {formatRp(b.harga)}{tipe === "flat" ? "/bln" : "/m³"} {b.batasAtas !== null ? `(${prevB}–${b.batasAtas}m³)` : `(>${prevB}m³)`}
-                      </div>
-                    );
-                  })
-                ) : (
-                  <>
-                    <div className="mono" style={{ fontSize: 13, color: "var(--color-txt)" }}>Abonemen: {formatRp(h.abonemen)} · Blok1: {formatRp(h.hargaBlok1)}/m³</div>
-                    <div className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>Batas: {h.batasBlok}m³ · Blok2: {formatRp(h.hargaBlok2)}/m³</div>
-                  </>
-                )}
-                {h.catatan && <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 4, fontStyle: "italic" }}>{h.catatan}</div>}
-              </div>
-            ))}
+              );
+            })}
           </div>
-        )}
-      </div>
+
+          {/* Mode tarif display */}
+          <div className="set-grp">Mode Entry</div>
+          <div className="card">
+            <div className="list-row set-static">
+              <span className="set-txt">
+                <b>
+                  {settings.modeTarif === "global"
+                    ? `Global (${settings.modeTarifGlobal === "meter" ? "Meter Air" : "Iuran Rata"})`
+                    : "Per Pelanggan"}
+                </b>
+                <small>
+                  {settings.modeTarif === "global"
+                    ? "Semua entry mengikuti mode global ini."
+                    : "Admin/penagih pilih mode Iuran Rata atau Meter Air per pelanggan saat entry."}
+                </small>
+              </span>
+            </div>
+          </div>
+
+          <div className="set-grp">Mode Pembayaran Entry</div>
+          <div className="card">
+            <div className="list-row set-static">
+              <span className="set-txt"><b>{modeAktifOpt.label}</b><small>{modeAktifOpt.desc}</small></span>
+            </div>
+          </div>
+
+          <div className="row-10">
+            <button className="btn-secondary" style={{ flex: 1 }} onClick={loadHistory} disabled={loadingHistory} aria-label="Lihat riwayat perubahan tarif">
+              <History size={16} aria-hidden="true" />
+              {loadingHistory ? "Memuat..." : "Riwayat"}
+            </button>
+            <button className="btn-primary" style={{ flex: 1 }} onClick={() => setEditing(true)}>
+              <Edit2 size={16} aria-hidden="true" /> Ubah Tarif
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Riwayat perubahan tarif (bottom-sheet) */}
+      {showHistory && (
+        <ModalPortal>
+          <div className="bottom-sheet" onClick={() => setShowHistory(false)}>
+            <div className="bottom-sheet-content" role="dialog" aria-modal="true" aria-labelledby="tarif-riwayat-title" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-grab" aria-hidden="true" />
+              <h3 id="tarif-riwayat-title" style={{ margin: "0 2px 12px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+                Riwayat Perubahan Tarif
+              </h3>
+              {history.length === 0 ? (
+                <div className="card">
+                  <EmptyState icon={<History size={24} aria-hidden="true" />} title="Belum ada riwayat perubahan." />
+                </div>
+              ) : (
+                <div className="card" style={{ overflow: "hidden" }}>
+                  {history.map((h, i) => (
+                    <div key={h.id || i} className="tg-row">
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 4 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-txt)" }}>{formatTanggal(h.tanggal)}</span>
+                        <span style={{ fontSize: 13, color: "var(--color-txt2)", textAlign: "right", overflowWrap: "anywhere" }}>{h.diubahOleh}</span>
+                      </div>
+                      {h.blokTarif && h.blokTarif.length > 0 ? (
+                        h.blokTarif.map((b, bi) => {
+                          const prevB = bi > 0 ? h.blokTarif![bi - 1].batasAtas : 0;
+                          const tipe = b.tipe ?? "per_m3";
+                          return (
+                            <div key={bi} className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>
+                              Blok {bi + 1} [{tipe === "flat" ? "Flat" : "Per m³"}]: {formatRp(b.harga)}{tipe === "flat" ? "/bln" : "/m³"} {b.batasAtas !== null ? `(${prevB}–${b.batasAtas}m³)` : `(>${prevB}m³)`}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <>
+                          <div className="mono" style={{ fontSize: 13, color: "var(--color-txt)" }}>Abonemen: {formatRp(h.abonemen)} · Blok1: {formatRp(h.hargaBlok1)}/m³</div>
+                          <div className="mono" style={{ fontSize: 13, color: "var(--color-txt2)" }}>Batas: {h.batasBlok}m³ · Blok2: {formatRp(h.hargaBlok2)}/m³</div>
+                        </>
+                      )}
+                      {h.catatan && <div style={{ fontSize: 13, color: "var(--color-txt2)", marginTop: 4, fontStyle: "italic" }}>{h.catatan}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button type="button" className="btn-primary" style={{ marginTop: 16 }} onClick={() => setShowHistory(false)}>Tutup</button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </SettingsSection>
   );
 }

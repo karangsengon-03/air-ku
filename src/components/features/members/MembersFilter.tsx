@@ -1,86 +1,67 @@
 "use client";
-// #16d — Sub-komponen filter panel MembersView
-import { MemberStatus } from "@/types";
+// #16d — Sub-komponen sheet saring dusun MembersView. Filter status kini chip di halaman utama
+// (FilterChips di MembersView); state & aturan penyaringan tetap milik MembersView.
+import ModalPortal from "@/components/ui/ModalPortal";
 
 interface MembersFilterProps {
-  filterStatus: "semua" | MemberStatus;
   filterDusun: string;
   dusunList: string[];
   activeFilterCount: number;
-  onStatusChange: (s: "semua" | MemberStatus) => void;
   onDusunChange: (d: string) => void;
   onReset: () => void;
+  onClose: () => void;
 }
 
 export default function MembersFilter({
-  filterStatus,
   filterDusun,
   dusunList,
   activeFilterCount,
-  onStatusChange,
   onDusunChange,
   onReset,
+  onClose,
 }: MembersFilterProps) {
   return (
-    <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-      {/* Status */}
-      <div>
-        <div className="section-label">Status</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {(["semua", "aktif", "nonaktif", "pindah"] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => onStatusChange(s)}
-              style={{
-                padding: "6px 14px", borderRadius: 20, fontSize: 13, fontWeight: 600,
-                cursor: "pointer", border: "1.5px solid",
-                borderColor: filterStatus === s ? "var(--color-primary)" : "var(--color-border)",
-                background: filterStatus === s ? "var(--color-primary)" : "transparent",
-                color: filterStatus === s ? "white" : "var(--color-txt3)",
-              }}
-            >
-              {s === "semua" ? "Semua" : s === "aktif" ? "Aktif" : s === "nonaktif" ? "Non-Aktif" : "Pindah"}
-            </button>
-          ))}
-        </div>
-      </div>
+    <ModalPortal>
+      <div className="bottom-sheet" onClick={onClose}>
+        <div
+          className="bottom-sheet-content"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="filter-sheet-title"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="sheet-grab" aria-hidden="true" />
+          <h3 id="filter-sheet-title" style={{ margin: "0 2px 12px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+            Saring dusun
+          </h3>
 
-      {/* Dusun */}
-      {dusunList.length > 0 && (
-        <div>
           <div className="section-label">Dusun</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {["semua", ...dusunList].map((d) => (
               <button
                 key={d}
+                type="button"
+                className={`chip${filterDusun === d ? " on" : ""}`}
+                aria-pressed={filterDusun === d}
                 onClick={() => onDusunChange(d)}
-                style={{
-                  padding: "6px 14px", borderRadius: 20, fontSize: 13, fontWeight: 600,
-                  cursor: "pointer", border: "1.5px solid",
-                  borderColor: filterDusun === d ? "var(--color-primary)" : "var(--color-border)",
-                  background: filterDusun === d ? "var(--color-primary)" : "transparent",
-                  color: filterDusun === d ? "white" : "var(--color-txt3)",
-                }}
               >
                 {d === "semua" ? "Semua Dusun" : d}
               </button>
             ))}
           </div>
-        </div>
-      )}
 
-      {activeFilterCount > 0 && (
-        <button
-          onClick={onReset}
-          style={{
-            alignSelf: "flex-start", fontSize: 13, color: "var(--color-belum)",
-            background: "none", border: "none", cursor: "pointer",
-            fontWeight: 600, padding: 0,
-          }}
-        >
-          Reset filter
-        </button>
-      )}
-    </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
+            {activeFilterCount > 0 && (
+              <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={onReset}>
+                Reset semua filter
+              </button>
+            )}
+            <button type="button" className="btn-primary" style={{ flex: 1 }} onClick={onClose}>
+              Terapkan
+            </button>
+          </div>
+        </div>
+      </div>
+    </ModalPortal>
   );
 }

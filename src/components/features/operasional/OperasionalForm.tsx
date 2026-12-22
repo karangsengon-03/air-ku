@@ -1,21 +1,25 @@
 "use client";
+import { PESAN_TERKUNCI } from "@/lib/constants";
+import { hariIniLokal } from "@/lib/helpers";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { X } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
-import { saveOperasional, saveActivityLog, Timestamp } from "@/lib/db";
+import { saveOperasional, Timestamp } from "@/lib/db";
+import { catatLogAman } from "@/components/features/settings/logAktivitas";
 import { formatRp } from "@/lib/helpers";
 import { handleFirebaseError } from "@/lib/firebase-errors";
 import { operasionalSchema, OperasionalFormValues } from "@/schemas";
 import { toast } from "@/lib/toast";
 import ModalPortal from "@/components/ui/ModalPortal";
+import Banner from "@/components/ui/Banner";
 
 interface OperasionalFormProps {
   onClose: () => void;
 }
 
 export default function OperasionalForm({ onClose }: OperasionalFormProps) {
-  const { firebaseUser, userRole } = useAppStore();
+  const { firebaseUser, userRole, settings } = useAppStore();
 
   const {
     register,
@@ -29,7 +33,7 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
     defaultValues: {
       label: "",
       nominal: "",
-      tanggal: new Date().toISOString().split("T")[0],
+      tanggal: hariIniLokal(), // tanggal menurut jam perangkat, bukan UTC
     },
   });
 
@@ -48,6 +52,8 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
       return;
     }
 
+    if (settings?.globalLock) { setError("nominal", { message: PESAN_TERKUNCI }); return; }
+
     try {
       const [tahunDate, bulanDate] = data.tanggal.split("-").map(Number);
       const tanggal = Timestamp.fromDate(new Date(data.tanggal));
@@ -60,12 +66,11 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
         // SAFE: AppShell memastikan firebaseUser tidak null sebelum render komponen ini
         dicatatOleh: firebaseUser!.email!,
       });
-      await saveActivityLog(
+      void catatLogAman(
         "tambah_operasional",
         `Catat pengeluaran: ${data.label.trim()} — ${formatRp(nominal)}`,
         // SAFE: AppShell memastikan firebaseUser & userRole tidak null sebelum render komponen ini
-        firebaseUser!.email!,
-        userRole!.role
+        { email: firebaseUser!.email!, role: userRole!.role }
       );
       toast.success("Pengeluaran dicatat.");
       onClose();
@@ -77,93 +82,81 @@ export default function OperasionalForm({ onClose }: OperasionalFormProps) {
 
   return (
     <ModalPortal>
-    <div
-      onClick={() => onClose()}
-      style={{
-        position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 200,
-        display: "flex", alignItems: "flex-start", justifyContent: "center",
-        overflowY: "auto", padding: "40px 16px 40px",
-      }}
-    >
-      <div
-        className="card animate-fade-in-up"
-        onClick={(e) => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 520, borderRadius: 20, padding: "20px 20px 28px" }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <div style={{ fontWeight: 800, fontSize: 17 }}>Catat Pengeluaran</div>
-          <button className="btn-ghost" style={{ padding: 8 }} onClick={onClose} aria-label="Tutup form">
-            <X size={20} />
+      {/* Form layar penuh (gaya prototipe: halaman dengan tombol kembali) */}
+      <div className="form-page" role="dialog" aria-modal="true" aria-labelledby="ops-form-title">
+        <div className="form-page-top">
+          <button type="button" className="form-page-back" onClick={onClose} aria-label="Tutup form">
+            <ArrowLeft size={22} aria-hidden="true" />
           </button>
+          <h2 id="ops-form-title" className="form-page-title">Catat Pengeluaran</h2>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} noValidate style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Label */}
-          <div>
-            <label htmlFor="ops-label" className="section-label">Keterangan / Label *</label>
-            <input
-              id="ops-label"
-              className="input-field"
-              placeholder="Contoh: Gaji petugas, Perbaikan pipa, dll"
-              {...register("label")}
-            />
-            {errors.label && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.label.message}</p>}
-          </div>
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="form-page-form">
+          <div className="form-page-body">
+            <div className="form-page-inner">
+              {/* Label */}
+              <div className="fld">
+                <label htmlFor="ops-label" className="fld-label">Keterangan / Label *</label>
+                <input
+                  id="ops-label"
+                  className={`input-field${errors.label ? " bad" : ""}`}
+                  placeholder="Contoh: Gaji petugas, Perbaikan pipa, dll"
+                  {...register("label")}
+                />
+                {errors.label && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.label.message}</div>}
+              </div>
 
-          {/* Nominal */}
-          <div>
-            <label htmlFor="ops-nominal" className="section-label">Nominal (Rp) *</label>
-            <div style={{ position: "relative" }}>
-              <span style={{
-                position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)",
-                fontWeight: 600, color: "var(--color-txt3)", fontSize: 13,
-              }}>Rp</span>
-              <input
-                id="ops-nominal"
-                className="input-field mono"
-                inputMode="numeric"
-                placeholder="0"
-                style={{ paddingLeft: 40 }}
-                value={watchedNominal}
-                onChange={(e) => handleNominalChange(e.target.value)}
-              />
+              {/* Nominal */}
+              <div className="fld">
+                <label htmlFor="ops-nominal" className="fld-label">Nominal (Rp) *</label>
+                <div style={{ position: "relative" }}>
+                  <span style={{
+                    position: "absolute", left: 16, top: "50%", transform: "translateY(-50%)",
+                    fontWeight: 700, color: "var(--color-txt3)", fontSize: 14,
+                  }}>Rp</span>
+                  <input
+                    id="ops-nominal"
+                    className={`input-field mono${errors.nominal ? " bad" : ""}`}
+                    inputMode="numeric"
+                    placeholder="0"
+                    style={{ paddingLeft: 46 }}
+                    value={watchedNominal}
+                    onChange={(e) => handleNominalChange(e.target.value)}
+                  />
+                </div>
+                {errors.nominal && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.nominal.message}</div>}
+              </div>
+
+              {/* Tanggal */}
+              <div className="fld">
+                <label htmlFor="ops-tanggal" className="fld-label">Tanggal *</label>
+                <input
+                  id="ops-tanggal"
+                  className={`input-field${errors.tanggal ? " bad" : ""}`}
+                  type="date"
+                  {...register("tanggal")}
+                />
+                {errors.tanggal && <div className="field-err"><AlertCircle size={14} aria-hidden="true" />{errors.tanggal.message}</div>}
+              </div>
+
+              {/* Root Error */}
+              {errors.root && <Banner tone="danger">{errors.root.message}</Banner>}
             </div>
-            {errors.nominal && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.nominal.message}</p>}
           </div>
 
-          {/* Tanggal */}
-          <div>
-            <label htmlFor="ops-tanggal" className="section-label">Tanggal *</label>
-            <input
-              id="ops-tanggal"
-              className="input-field"
-              type="date"
-              {...register("tanggal")}
-            />
-            {errors.tanggal && <p style={{ fontSize: 13, color: "var(--color-belum)", marginTop: 4 }}>{errors.tanggal.message}</p>}
-          </div>
-
-          {/* Root Error */}
-          {errors.root && (
-            <div style={{
-              background: "rgba(185,28,28,0.1)", border: "1px solid var(--color-belum)",
-              borderRadius: 8, padding: "10px 14px", fontSize: 13, color: "var(--color-belum)",
-            }}>
-              {errors.root.message}
+          {/* Actions */}
+          <div className="form-page-bar">
+            <div>
+              <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={onClose}>
+                Batal
+              </button>
+              <button type="submit" className="btn-primary" style={{ flex: 2 }} disabled={isSubmitting}>
+                {isSubmitting ? "Menyimpan…" : "Simpan"}
+              </button>
             </div>
-          )}
-
-          <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
-            <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={onClose}>
-              Batal
-            </button>
-            <button type="submit" className="btn-primary" style={{ flex: 2 }} disabled={isSubmitting}>
-              {isSubmitting ? "Menyimpan…" : "Simpan"}
-            </button>
           </div>
         </form>
       </div>
-    </div>
     </ModalPortal>
   );
 }

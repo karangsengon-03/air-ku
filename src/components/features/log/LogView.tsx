@@ -1,13 +1,15 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useState, useEffect, useMemo } from "react";
-import {
-  ScrollText, Search, X, ChevronDown, ChevronUp, RefreshCw,
-} from "lucide-react";
+import { Info, RefreshCw, ScrollText, SlidersHorizontal, X } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { listenActivityLog, pruneOldActivityLogs } from "@/lib/db";
 import { ActivityLog } from "@/types";
-import LogItem, { getActionMeta, getDateString } from "./LogItem";
+import SearchField from "@/components/ui/SearchField";
+import EmptyState from "@/components/ui/EmptyState";
+import Banner from "@/components/ui/Banner";
+import LogItem, { getActionMeta, getDateString, groupLogsByDay, isActionUsang } from "./LogItem";
 
 export default function LogView() {
   const { firebaseUser, userRole } = useAppStore();
@@ -41,12 +43,16 @@ export default function LogView() {
     const unsub = listenActivityLog((data) => {
       setLogs(data);
       setLoading(false);
-    }, 500);
+    }, 500, () => {
+      setLoading(false);
+      toast.error("Gagal memuat log aktivitas.");
+    });
     return unsub;
   }, []);
 
   const actionTypes = useMemo(() => {
-    const set = new Set(logs.map((l) => l.action));
+    // v1.8.1 (P4): aksi usang (mis. ubah_mode_tunggakan) tidak ditawarkan di filter; entrinya tetap tampil di daftar.
+    const set = new Set(logs.map((l) => l.action).filter((a) => !isActionUsang(a)));
     return Array.from(set).sort();
   }, [logs]);
 
@@ -69,6 +75,9 @@ export default function LogView() {
     });
   }, [logs, filterAction, filterTanggal, search]);
 
+  // Tampilan saja: kelompokkan hasil filter per hari (Hari ini / Kemarin / tanggal).
+  const groups = useMemo(() => groupLogsByDay(filtered), [filtered]);
+
   function clearFilter() {
     setFilterAction("semua");
     setFilterTanggal("");
@@ -81,10 +90,10 @@ export default function LogView() {
     <div className="col-12 animate-fade-in-up">
 
       {/* Summary */}
-      <div className="card" style={{ padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="card card-pad" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div className="section-label">Log Tersimpan</div>
-          <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: "var(--color-primary)" }}>
+          <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: "var(--color-primary-text)" }}>
             {logs.length} aktivitas
           </div>
           <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>
@@ -92,7 +101,7 @@ export default function LogView() {
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
-          <div className="section-label">Ditampilkan</div>
+          <div className="section-label" style={{ justifyContent: "flex-end" }}>Ditampilkan</div>
           <div className="mono" style={{ fontSize: 20, fontWeight: 700 }}>
             {filtered.length}
           </div>
@@ -101,43 +110,27 @@ export default function LogView() {
 
       {/* Search + Filter toggle */}
       <div style={{ display: "flex", gap: 8 }}>
-        <div style={{ flex: 1, position: "relative" }}>
-          <Search size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--color-txt3)" }} />
-          <input
-            className="input-field"
-            style={{ paddingLeft: 40 }}
-            placeholder="Cari detail, nama user…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {search && (
-            <button
-              onClick={() => setSearch("")}
-              style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--color-txt3)" }}
-            >
-              <X size={16} />
-            </button>
-          )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <SearchField value={search} onChange={setSearch} placeholder="Cari detail, nama user…" />
         </div>
         <button
-          className="btn-secondary"
-          style={{
-            paddingInline: 14,
-            borderColor: hasActiveFilter ? "var(--color-primary)" : undefined,
-            background: hasActiveFilter ? "rgba(3,105,161,0.08)" : undefined,
-          }}
+          type="button"
+          className={`log-tog${hasActiveFilter || showFilter ? " on" : ""}`}
           onClick={() => setShowFilter(!showFilter)}
+          aria-label={showFilter ? "Sembunyikan filter" : "Tampilkan filter"}
+          aria-expanded={showFilter}
         >
-          {showFilter ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          <SlidersHorizontal size={18} aria-hidden="true" />
         </button>
       </div>
 
       {/* Filter Panel */}
       {showFilter && (
-        <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
-            <div className="section-label">Tanggal</div>
+        <div className="card card-pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="fld">
+            <label htmlFor="log-tanggal" className="fld-label">Tanggal</label>
             <input
+              id="log-tanggal"
               className="input-field"
               type="date"
               value={filterTanggal}
@@ -146,9 +139,10 @@ export default function LogView() {
           </div>
 
           {actionTypes.length > 0 && (
-            <div>
-              <div className="section-label">Jenis Aksi</div>
+            <div className="fld">
+              <label htmlFor="log-aksi" className="fld-label">Jenis Aksi</label>
               <select
+                id="log-aksi"
                 className="input-field"
                 value={filterAction}
                 onChange={(e) => setFilterAction(e.target.value)}
@@ -163,8 +157,8 @@ export default function LogView() {
           )}
 
           {hasActiveFilter && (
-            <button className="btn-ghost" style={{ alignSelf: "flex-start", color: "var(--color-belum)" }} onClick={clearFilter}>
-              <X size={14} /> Reset Filter
+            <button type="button" className="btn-secondary btn-sm" style={{ alignSelf: "flex-start", width: "auto" }} onClick={clearFilter}>
+              <X size={14} aria-hidden="true" /> Reset Filter
             </button>
           )}
         </div>
@@ -172,39 +166,55 @@ export default function LogView() {
 
       {/* Log List */}
       {loading ? (
-        <div style={{ textAlign: "center", padding: 40, color: "var(--color-txt3)" }}>
-          <RefreshCw size={24} style={{ margin: "0 auto 12px", opacity: 0.5 }} />
+        <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--color-txt3)", fontSize: 13 }}>
+          <RefreshCw size={24} aria-hidden="true" style={{ margin: "0 auto 12px", opacity: 0.5 }} />
           Memuat log…
         </div>
       ) : logs.length === 0 ? (
-        <div className="card" style={{ padding: 40, textAlign: "center" }}>
-          <ScrollText size={40} style={{ color: "var(--color-txt3)", margin: "0 auto 12px" }} />
-          <div style={{ color: "var(--color-txt3)" }}>Belum ada aktivitas tercatat.</div>
+        <div className="card">
+          <EmptyState
+            icon={<ScrollText size={34} aria-hidden="true" />}
+            title="Belum ada log"
+            description="Belum ada aktivitas tercatat."
+          />
         </div>
       ) : filtered.length === 0 ? (
-        <div className="card empty-state-lg">
-          Tidak ada log sesuai filter.
+        <div className="card">
+          <EmptyState
+            icon={<ScrollText size={34} aria-hidden="true" />}
+            title="Tidak ada log"
+            description="Tidak ada log sesuai filter."
+          />
           {hasActiveFilter && (
-            <button className="btn-ghost" style={{ margin: "10px auto 0", color: "var(--color-primary)" }} onClick={clearFilter}>
-              Reset filter
-            </button>
+            <div style={{ textAlign: "center", padding: "0 16px 24px" }}>
+              <button type="button" className="btn-secondary btn-sm" style={{ width: "auto" }} onClick={clearFilter}>
+                Reset filter
+              </button>
+            </div>
           )}
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {filtered.map((log, idx) => (
-            <LogItem
-              key={log.id || idx}
-              log={log}
-              index={idx}
-              currentUserEmail={firebaseUser?.email ?? undefined}
-            />
+        <div className="col-12">
+          {groups.map((g) => (
+            <div key={g.key}>
+              <div className="log-day">{g.label}</div>
+              <div className="card">
+                {g.items.map(({ log, index }) => (
+                  <LogItem
+                    key={log.id || index}
+                    log={log}
+                    index={index}
+                    currentUserEmail={firebaseUser?.email ?? undefined}
+                  />
+                ))}
+              </div>
+            </div>
           ))}
 
           {logs.length >= 500 && (
-            <div style={{ padding: "12px 16px", textAlign: "center", fontSize: 13, color: "var(--color-txt3)", borderTop: "1px solid var(--color-border)" }}>
+            <Banner tone="info" icon={Info}>
               Menampilkan 500 log terbaru. Semua log tetap tersimpan di database sampai berusia 30 hari.
-            </div>
+            </Banner>
           )}
         </div>
       )}

@@ -7,7 +7,7 @@
  *   import type { Tagihan } from '@/types/tagihan'
  */
 
-export type { Role, MemberStatus, TagihanStatus, ModeTunggakan, FirestoreTs, FirestoreTimestampLike } from './common';
+export type { Role, MemberStatus, TagihanStatus, FirestoreTs, FirestoreTimestampLike } from './common';
 export type { BlokTarif, AppSettings, HargaHistory, TipeBlok, ModeTarif, ModePembayaran } from './settings';
 export {      defaultSettings }                                            from './settings';
 export type { Member }                                            from './member';

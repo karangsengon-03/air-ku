@@ -1,6 +1,11 @@
 "use client";
-import { Search, ChevronRight, User } from "lucide-react";
+import { User } from "lucide-react";
+import { getStatusTampil, type FasePeriode } from "@/lib/helpers";
 import { Member, Tagihan } from "@/types";
+import Avatar from "@/components/ui/Avatar";
+import TierPill from "@/components/ui/TierPill";
+import SearchField from "@/components/ui/SearchField";
+import EmptyState from "@/components/ui/EmptyState";
 
 interface MemberSelectorProps {
   search: string;
@@ -8,11 +13,13 @@ interface MemberSelectorProps {
   members: Member[];
   tagihan: Tagihan[];
   bulanLabel: string;
+  /** Fase periode tagihan bulan yang dibuka, dari hari ini (tampilan saja; matriks status v1.8.0). */
+  fase: FasePeriode;
   onSelect: (m: Member) => void;
 }
 
 export default function MemberSelector({
-  search, onSearchChange, members, tagihan, bulanLabel, onSelect,
+  search, onSearchChange, members, tagihan, bulanLabel, fase, onSelect,
 }: MemberSelectorProps) {
   const filtered = members.filter((m) => {
     if (!search) return true;
@@ -26,64 +33,51 @@ export default function MemberSelector({
   });
 
   return (
-    <div className="col-10">
-      <p style={{ fontSize: 13, color: "var(--color-txt2)" }}>
+    <div className="col-12">
+      <p className="label-sm" style={{ margin: 0 }}>
         Pilih pelanggan untuk <strong>{bulanLabel}</strong>
       </p>
 
-      <div style={{ position: "relative" }}>
-        <Search size={16} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--color-txt3)" }} />
-        <input
-          className="input-field"
-          style={{ paddingLeft: 38 }}
-          placeholder="Cari nama, nomor, dusun, RT..."
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-        />
-      </div>
+      <SearchField value={search} onChange={onSearchChange} placeholder="Cari nama, nomor, dusun, RT..." />
 
       {filtered.length === 0 ? (
-        <div className="empty-state">
-          <User size={32} style={{ margin: "0 auto 8px", opacity: 0.4 }} />
-          <p style={{ fontSize: 13 }}>
-            {members.length === 0
-              ? "Belum ada pelanggan. Tambah di menu Pelanggan."
-              : "Tidak ada yang cocok."}
-          </p>
+        <div className="card">
+          <EmptyState
+            icon={<User size={34} />}
+            title={members.length === 0 ? "Belum ada pelanggan. Tambah di menu Pelanggan." : "Tidak ada yang cocok."}
+          />
         </div>
       ) : (
-        filtered.map((m) => {
-          const t = tagihan.find((t) => t.memberId === m.id);
-          const sudahEntri = !!t;
-          const isLunas = t?.status === "lunas";
-          return (
-            <button
-              key={m.id}
-              onClick={() => onSelect(m)}
-              className="card"
-              style={{ width: "100%", padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", textAlign: "left", cursor: "pointer" }}
-            >
-              <div>
-                <p style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)" }}>{m.nama}</p>
-                <p style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>
-                  No. {m.nomorSambungan} · {m.dusun} RT {m.rt}
-                </p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {sudahEntri && (
-                  <span style={{
-                    fontSize: 13, fontWeight: 700, padding: "2px 7px", borderRadius: 10,
-                    background: isLunas ? "rgba(21,128,61,0.12)" : "rgba(185,28,28,0.1)",
-                    color: isLunas ? "var(--color-lunas)" : "var(--color-belum)",
-                  }}>
-                    {isLunas ? "Lunas" : "Belum"}
+        <div className="card" style={{ overflow: "hidden" }}>
+          {filtered.map((m) => {
+            const t = tagihan.find((t) => t.memberId === m.id);
+            // Pil dari matriks status: dokumen nyata → Lunas/Ditagih/Menunggak; tanpa dokumen →
+            // Belum Masuk Periode / Perlu Dientry / Menunggak + penanda. Memilih pelanggan tetap
+            // boleh kapan pun (entry lebih awal tidak diblokir).
+            const status = getStatusTampil(t ? t.status : "belum", !!t, fase);
+            return (
+              <button key={m.id} type="button" className="list-row" onClick={() => onSelect(m)}>
+                <Avatar name={m.nama} size={40} />
+                <span className="flex-min">
+                  <span style={{ display: "block", fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {m.nama}
                   </span>
+                  <span className="label-sm" style={{ display: "block", marginTop: 1 }}>
+                    No. {m.nomorSambungan} · {m.dusun} RT {m.rt}
+                  </span>
+                </span>
+                {status.penanda ? (
+                  <span style={{ display: "grid", gap: 4, justifyItems: "end", flexShrink: 0 }}>
+                    <TierPill tier={status.tier} label={status.label} />
+                    <span className="label-sm" style={{ marginTop: 0 }}>{status.penanda}</span>
+                  </span>
+                ) : (
+                  <TierPill tier={status.tier} label={status.label} />
                 )}
-                <ChevronRight size={16} style={{ color: "var(--color-txt3)" }} />
-              </div>
-            </button>
-          );
-        })
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );

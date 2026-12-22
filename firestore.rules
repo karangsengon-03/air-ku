@@ -28,6 +28,59 @@ service cloud.firestore {
       return isSignedIn() && getUserRole().role in ["admin", "penagih"];
     }
 
+    // Gembok aplikasi (tombol admin di header). Ditegakkan di server, bukan hanya di tampilan.
+    function tidakTerkunci() {
+      return !exists(/databases/$(database)/documents/settings/main)
+        || get(/databases/$(database)/documents/settings/main).data.get('globalLock', false) != true;
+    }
+
+    function angkaTidakNegatif(x) {
+      return (x is int || x is float) && x >= 0;
+    }
+
+    // Isi tagihan baru: lengkap, tidak negatif, meter tidak mundur.
+    function tagihanSah(d) {
+      return d.memberId is string
+        && d.tahun is int
+        && d.bulan is int && d.bulan >= 1 && d.bulan <= 12
+        && angkaTidakNegatif(d.total)
+        && angkaTidakNegatif(d.meterAwal)
+        && angkaTidakNegatif(d.meterAkhir)
+        && angkaTidakNegatif(d.pemakaian)
+        && d.meterAkhir >= d.meterAwal
+        && d.status in ["lunas", "belum"];
+    }
+
+    // Tagihan baru dari layar Entry. ID = pelanggan_tahun_bulan, jadi tagihan ganda mustahil:
+    // penulisan kedua menjadi "update" dan ditolak aturan update.
+    function entryBaru(id, d) {
+      return tagihanSah(d)
+        && id == d.memberId + "_" + string(d.tahun) + "_" + string(d.bulan)
+        && d.entryOleh == request.auth.token.email
+        && d.tanggalEntry == request.time
+        && (d.status == "lunas" ? d.tanggalBayar == request.time : d.tanggalBayar == null)
+        && exists(/databases/$(database)/documents/members/$(d.memberId));
+    }
+
+    // Koreksi tagihan: pelanggan dan bulannya tetap (tidak bisa jadi ganda), angkanya tidak negatif.
+    function koreksiSah() {
+      return request.resource.data.memberId == resource.data.memberId
+        && request.resource.data.bulan == resource.data.bulan
+        && request.resource.data.tahun == resource.data.tahun
+        && angkaTidakNegatif(request.resource.data.total)
+        && angkaTidakNegatif(request.resource.data.get("meterAwal", 0))
+        && angkaTidakNegatif(request.resource.data.get("meterAkhir", 0))
+        && angkaTidakNegatif(request.resource.data.get("pemakaian", 0));
+    }
+
+    // Menandai lunas: hanya status dan tanggal bayar yang berubah.
+    function tandaiLunas() {
+      return resource.data.status == "belum"
+        && request.resource.data.status == "lunas"
+        && request.resource.data.tanggalBayar == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "tanggalBayar"]);
+    }
+
     // ─── /roles/{uid} ─────────────────────────────────────────────────────
     // Viewer hanya bisa baca dokumen miliknya sendiri (untuk auth check)
     match /roles/{uid} {
@@ -39,14 +92,19 @@ service cloud.firestore {
     // Viewer perlu baca settings untuk nama organisasi & kalkulasi
     match /settings/main {
       allow read: if isSignedIn() && getUserRole().role in ["admin", "penagih", "viewer"];
-      allow write: if isAdmin();
+      allow create: if isAdmin();
+      // Saat terkunci, satu-satunya perubahan yang boleh adalah membuka kunci.
+      allow update: if isAdmin()
+        && (tidakTerkunci()
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(["globalLock"]));
+      allow delete: if false;
     }
 
     // ─── /hargaHistory/{id} ───────────────────────────────────────────────
     // Viewer boleh baca untuk transparansi riwayat tarif
     match /hargaHistory/{id} {
       allow read: if isSignedIn() && getUserRole().role in ["admin", "penagih", "viewer"];
-      allow create, update: if isAdmin();
+      allow create, update: if isAdmin() && tidakTerkunci();
       allow delete: if false;
     }
 
@@ -54,24 +112,34 @@ service cloud.firestore {
     // Viewer boleh baca daftar pelanggan (transparan)
     match /members/{id} {
       allow read: if isSignedIn() && getUserRole().role in ["admin", "penagih", "viewer"];
-      allow create, update: if isAdmin();
-      allow delete: if isAdmin();
+      allow create, update, delete: if isAdmin() && tidakTerkunci();
     }
 
     // ─── /tagihan/{id} ────────────────────────────────────────────────────
     // Viewer boleh baca tagihan (transparan)
     // Viewer TIDAK bisa create/update/delete
+    // Admin dan penagih: sama-sama boleh mencatat, menandai lunas, mengoreksi, dan menghapus tagihan.
+    // Keduanya tidak bisa membuat tagihan negatif atau ganda. Pemulihan backup tetap khusus admin.
     match /tagihan/{id} {
       allow read: if isSignedIn() && getUserRole().role in ["admin", "penagih", "viewer"];
-      allow create: if isStaff();
-      allow update: if isStaff();
-      allow delete: if isAdmin();
+      // Cabang pemulihan backup (khusus admin) SENGAJA ditulis lebih dulu: tidak memanggil exists(),
+      // sehingga batch besar tidak melampaui batas akses dokumen rules.
+      allow create: if isStaff() && tidakTerkunci()
+        && ((isAdmin()
+              && request.resource.data.get("dipulihkan", false) == true
+              && request.resource.data.get("total", -1) >= 0)
+          || entryBaru(id, request.resource.data));
+      allow update: if isStaff() && tidakTerkunci() && (koreksiSah() || tandaiLunas());
+      allow delete: if isStaff() && tidakTerkunci();
     }
 
     // ─── /operasional/{id} ────────────────────────────────────────────────
     // Admin only — viewer tidak bisa baca
     match /operasional/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && tidakTerkunci()
+        && request.resource.data.get("nominal", 0) >= 0;
+      allow delete: if isAdmin() && tidakTerkunci();
     }
 
     // ─── /activityLog/{id} ────────────────────────────────────────────────
@@ -93,7 +161,14 @@ service cloud.firestore {
     // bisa memaksa hapus log yang masih baru.
     match /activityLog/{id} {
       allow read: if isAdmin();
-      allow create: if isStaff();
+      // Pelaku dan peran dicocokkan dengan akun yang login: admin tercatat admin, penagih tercatat penagih,
+      // dan waktunya waktu server. (Cabang pemulihan backup khusus admin.)
+      allow create: if (isAdmin() && request.resource.data.get("dipulihkan", false) == true)
+        || (isStaff()
+          && request.resource.data.keys().hasOnly(["action", "detail", "ts", "user", "role"])
+          && request.resource.data.user == request.auth.token.email
+          && request.resource.data.role == getUserRole().role
+          && request.resource.data.ts == request.time);
       allow update: if false;
       allow delete: if isAdmin()
         && resource.data.keys().hasAll(['ts'])
