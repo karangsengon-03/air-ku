@@ -94,7 +94,7 @@ export default function TunggakanGroupCard({
       <button type="button" className="list-row" style={{ flexWrap: "wrap", rowGap: 4 }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <Avatar name={group.memberNama} size={42} />
         <div className="flex-min">
-          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontWeight: 700, fontSize: "var(--fs-md)", color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {group.memberNama}
           </div>
           <div className="label-sm" style={{ marginTop: 1 }}>
@@ -105,7 +105,7 @@ export default function TunggakanGroupCard({
         <div style={{ textAlign: "right", flexShrink: 0 }}>
           {/* Nominal PASTI = jumlah dokumen nyata; nominal 0 tetap tampil "Rp 0" (D11). Bulan tanpa dokumen
               tidak menambah nominal → diberi penanda "Perlu Dientry" (campuran: "belum termasuk N bulan"). */}
-          <div className="mono" style={{ fontWeight: 800, fontSize: 15, color: semuaPerluDientry ? "var(--color-tunggakan)" : "var(--color-belum)" }}>
+          <div className="mono" style={{ fontWeight: 800, fontSize: "var(--fs-md)", color: semuaPerluDientry ? "var(--color-tunggakan)" : "var(--color-belum)" }}>
             {formatRp(group.totalTunggakan)}
           </div>
           <div className="label-sm">{group.jumlahBulan} bln tunggak</div>
@@ -144,14 +144,14 @@ export default function TunggakanGroupCard({
                 <div key={t.id} className="tg-row">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                     <div className="flex-min">
-                      <div style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)" }}>
+                      <div style={{ fontWeight: 700, fontSize: "var(--fs-sm)", color: "var(--color-txt)" }}>
                         {MONTHS[t.bulan - 1]} {t.tahun}
                       </div>
                       {!virtual && <div className="label-sm">Entry: {formatTanggal(t.tanggalEntry)}</div>}
                     </div>
                     {/* Nominal + pil sesuai matriks (tanpa dokumen → Menunggak + penanda "Perlu Dientry", Rp 0) */}
                     <div style={{ display: "grid", gap: 4, justifyItems: "end", flexShrink: 0 }}>
-                      <div className="mono" style={{ fontWeight: 800, fontSize: 15, color: virtual ? "var(--color-txt3)" : "var(--color-txt)" }}>
+                      <div className="mono" style={{ fontWeight: 800, fontSize: "var(--fs-md)", color: virtual ? "var(--color-txt3)" : "var(--color-txt)" }}>
                         {formatRp(t.total)}
                       </div>
                       <TierPill tier={status.tier} label={status.label} />

@@ -73,8 +73,8 @@ export default function OperasionalView() {
 
       {/* Summary Card (hero) */}
       <div className="card hero-ops">
-        <div style={{ fontSize: 12, color: "rgba(255,255,255,.82)" }}>Total Pengeluaran — {bulanLabel}</div>
-        <div className="mono" style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-1px", margin: "4px 0 14px", lineHeight: 1.05 }}>
+        <div style={{ fontSize: "var(--fs-xs)", color: "#fff" }}>Total Pengeluaran — {bulanLabel}</div>
+        <div className="mono" style={{ fontSize: "var(--fs-2xl)", fontWeight: 700, letterSpacing: "-1px", margin: "4px 0 14px", lineHeight: 1.05 }}>
           {formatRp(total)}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -98,7 +98,7 @@ export default function OperasionalView() {
 
       {/* List */}
       {loading ? (
-        <div className="card" style={{ padding: 36, textAlign: "center", color: "var(--color-txt3)", fontSize: 13 }}>Memuat…</div>
+        <div className="card" style={{ padding: 36, textAlign: "center", color: "var(--color-txt3)", fontSize: "var(--fs-sm)" }}>Memuat…</div>
       ) : list.length === 0 ? (
         <div className="card">
           <EmptyState

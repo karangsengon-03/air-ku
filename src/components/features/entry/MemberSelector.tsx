@@ -59,7 +59,7 @@ export default function MemberSelector({
               <button key={m.id} type="button" className="list-row" onClick={() => onSelect(m)}>
                 <Avatar name={m.nama} size={40} />
                 <span className="flex-min">
-                  <span style={{ display: "block", fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <span style={{ display: "block", fontWeight: 700, fontSize: "var(--fs-md)", color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {m.nama}
                   </span>
                   <span className="label-sm" style={{ display: "block", marginTop: 1 }}>

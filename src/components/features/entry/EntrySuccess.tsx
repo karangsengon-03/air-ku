@@ -31,7 +31,7 @@ export default function EntrySuccess({
         <div className="done-ok">
           <Check size={46} color="#fff" strokeWidth={2.6} aria-hidden="true" />
         </div>
-        <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-0.5px", color: "var(--color-txt)" }}>
+        <h2 style={{ margin: 0, fontSize: "var(--fs-xl)", fontWeight: 800, letterSpacing: "-0.5px", color: "var(--color-txt)" }}>
           {lunas ? "Entry Bayar Berhasil!" : "Tagihan Berhasil Dicatat!"}
         </h2>
         <p className="label-sm" style={{ marginTop: 4 }}>{nama} · {bulanLabel}</p>
@@ -46,7 +46,7 @@ export default function EntrySuccess({
         <div className="ticket-top">
           <span className="done-stamp" style={{ color: statusColor, borderColor: statusColor }}>{statusText}</span>
           <span className="label-sm" style={{ display: "block", margin: 0 }}>{lunas ? "Total Pembayaran" : "Total Tagihan"}</span>
-          <div className="mono" style={{ marginTop: 6, fontWeight: 700, letterSpacing: "-1px", color: "var(--color-txt)", fontSize: total === 0 ? 22 : 34, lineHeight: 1.1 }}>
+          <div className="mono" style={{ marginTop: 6, fontWeight: 700, letterSpacing: "-1px", color: "var(--color-txt)", fontSize: total === 0 ? "var(--fs-xl)" : "var(--fs-2xl)", lineHeight: 1.1 }}>
             {total === 0 ? "Rp 0 (Pelanggan Baru)" : formatRp(total)}
           </div>
         </div>

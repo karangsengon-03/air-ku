@@ -22,7 +22,7 @@ export default function Avatar({ name, size = 40, seed }: AvatarProps) {
   return (
     <div
       className={avatarGradClass(seed ?? name)}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.325) }}
+      style={{ width: size, height: size, fontSize: Math.max(14, Math.round(size * 0.35)) }}
       aria-hidden="true"
     >
       {initials(name)}

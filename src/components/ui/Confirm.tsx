@@ -13,7 +13,7 @@ export default function Confirm() {
   };
 
   const tone = confirm.danger ? "var(--color-belum)" : "var(--color-tunggakan)";
-  const toneBg = confirm.danger ? "rgba(240,80,110,.14)" : "rgba(245,158,11,.16)";
+  const toneBg = confirm.danger ? "var(--tint-danger)" : "var(--tint-warn)";
 
   return (
     <ModalPortal>
@@ -35,11 +35,11 @@ export default function Confirm() {
             }}>
               <AlertTriangle size={26} aria-hidden="true" />
             </div>
-            <h3 id="confirm-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+            <h3 id="confirm-title" style={{ margin: 0, fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
               {confirm.title}
             </h3>
             {/* Pesan memuat \n (mis. "Pelanggan: …\nTagihan: …") — pre-line agar baris tidak menyatu */}
-            <p id="confirm-message" style={{ margin: "8px 0 18px", fontSize: 13.5, color: "var(--color-txt2)", lineHeight: 1.55, whiteSpace: "pre-line" }}>
+            <p id="confirm-message" style={{ margin: "8px 0 18px", fontSize: "var(--fs-sm)", color: "var(--color-txt2)", lineHeight: 1.55, whiteSpace: "pre-line" }}>
               {confirm.message}
             </p>
           </div>

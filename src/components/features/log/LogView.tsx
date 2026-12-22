@@ -93,16 +93,16 @@ export default function LogView() {
       <div className="card card-pad" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div className="section-label">Log Tersimpan</div>
-          <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: "var(--color-primary-text)" }}>
+          <div className="mono" style={{ fontSize: "var(--fs-xl)", fontWeight: 700, color: "var(--color-primary-text)" }}>
             {logs.length} aktivitas
           </div>
-          <div style={{ fontSize: 13, color: "var(--color-txt3)", marginTop: 2 }}>
+          <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-txt3)", marginTop: 2 }}>
             Auto-hapus setelah 30 hari
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div className="section-label" style={{ justifyContent: "flex-end" }}>Ditampilkan</div>
-          <div className="mono" style={{ fontSize: 20, fontWeight: 700 }}>
+          <div className="mono" style={{ fontSize: "var(--fs-xl)", fontWeight: 700 }}>
             {filtered.length}
           </div>
         </div>
@@ -166,7 +166,7 @@ export default function LogView() {
 
       {/* Log List */}
       {loading ? (
-        <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--color-txt3)", fontSize: 13 }}>
+        <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--color-txt3)", fontSize: "var(--fs-sm)" }}>
           <RefreshCw size={24} aria-hidden="true" style={{ margin: "0 auto 12px", opacity: 0.5 }} />
           Memuat log…
         </div>

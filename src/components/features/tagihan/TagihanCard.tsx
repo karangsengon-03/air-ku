@@ -18,7 +18,7 @@ interface TagihanCardProps {
 // Panel rincian bertepi lembut (padanan .mt di prototipe)
 const INSET: CSSProperties = { marginTop: 12, padding: "11px 14px", borderRadius: 16, background: "var(--color-bg)" };
 const CAPTION: CSSProperties = { marginTop: 0 };
-const VALUE: CSSProperties = { fontSize: 14, fontWeight: 600, color: "var(--color-txt)" };
+const VALUE: CSSProperties = { fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--color-txt)" };
 
 export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onTandaiLunas }: TagihanCardProps) {
   const isVirtual = !!(t as Tagihan & { _virtual?: boolean })._virtual || t.catatan === "belum-dientry";
@@ -36,7 +36,7 @@ export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onT
       <div className="row-10" style={{ alignItems: "center" }}>
         <Avatar name={t.memberNama} size={42} />
         <div className="flex-min">
-          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontWeight: 700, fontSize: "var(--fs-md)", color: "var(--color-txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {t.memberNama}
           </div>
           <div className="label-sm" style={{ marginTop: 1 }}>
@@ -57,7 +57,7 @@ export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onT
         // Belum dientry: belum ada meter; nominal Rp 0 (SPEC v1.8.0 §4.3)
         <div style={{ ...INSET, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span className="label-sm" style={CAPTION}>Belum dientry — catat lewat menu Entry</span>
-          <b className="mono" style={{ fontSize: 15, color: "var(--color-txt3)" }}>{formatRp(t.total)}</b>
+          <b className="mono" style={{ fontSize: "var(--fs-md)", color: "var(--color-txt3)" }}>{formatRp(t.total)}</b>
         </div>
       ) : (
         <div style={INSET}>
@@ -82,7 +82,7 @@ export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onT
             )}
             <div style={{ marginLeft: "auto", textAlign: "right" }}>
               <div className="label-sm" style={CAPTION}>Total</div>
-              <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: "var(--color-primary-text)" }}>
+              <div className="mono" style={{ fontSize: "var(--fs-lg)", fontWeight: 800, color: "var(--color-primary-text)" }}>
                 {formatRp(t.total)}
               </div>
             </div>
@@ -92,7 +92,7 @@ export default function TagihanCard({ tagihan: t, fase, onShare, onDownload, onT
           <div style={{
             display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 12px",
             marginTop: 10, paddingTop: 8, borderTop: "1px dashed var(--color-border)",
-            fontSize: 13, color: "var(--color-txt3)",
+            fontSize: "var(--fs-sm)", color: "var(--color-txt3)",
           }}>
             <span>Entry: {formatTanggal(t.tanggalEntry)}</span>
             {tier === "lunas" && Boolean(t.tanggalBayar) && <span>Bayar: {formatTanggal(t.tanggalBayar)}</span>}

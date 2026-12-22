@@ -10,7 +10,7 @@ export function TooltipRp({ active, payload, label }: {
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="card p-2" style={{ fontSize: 13, minWidth: 140 }}>
+    <div className="card p-2" style={{ fontSize: "var(--fs-sm)", minWidth: 140 }}>
       <div className="font-bold mb-1" style={{ color: "var(--color-txt)" }}>{label}</div>
       {payload.map((p) => (
         <div key={p.name} style={{ color: p.color }}>
@@ -28,7 +28,7 @@ export function TooltipM3({ active, payload, label }: {
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="card p-2" style={{ fontSize: 13, minWidth: 120 }}>
+    <div className="card p-2" style={{ fontSize: "var(--fs-sm)", minWidth: 120 }}>
       <div className="font-bold mb-1" style={{ color: "var(--color-txt)" }}>{label}</div>
       {payload.map((p) => (
         <div key={p.name} style={{ color: p.color }}>
@@ -51,7 +51,7 @@ export function formatAngkaSingkat(v: number): string {
 export function BarisAngka({ aktif, onToggle }: { aktif: boolean; onToggle: () => void }) {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 10 }}>
-      <small style={{ fontSize: 13, lineHeight: 1.4, color: "var(--color-txt3)" }}>
+      <small style={{ fontSize: "var(--fs-sm)", lineHeight: 1.4, color: "var(--color-txt3)" }}>
         Ketuk titik atau batang untuk lihat angkanya
       </small>
       <button type="button" className={`chip${aktif ? " on" : ""}`} aria-pressed={aktif} onClick={onToggle}>
@@ -66,7 +66,7 @@ export function SectionHeader({ icon, title }: { icon: React.ReactNode; title: s
   return (
     <div className="flex items-center gap-2 mb-3" style={{ gap: 8, marginBottom: 12 }}>
       <div style={{ color: "var(--color-primary-text)", display: "flex" }}>{icon}</div>
-      <span style={{ fontWeight: 800, fontSize: 14, color: "var(--color-txt)", letterSpacing: "-0.2px" }}>{title}</span>
+      <span style={{ fontWeight: 800, fontSize: "var(--fs-sm)", color: "var(--color-txt)", letterSpacing: "-0.2px" }}>{title}</span>
     </div>
   );
 }
@@ -92,7 +92,7 @@ export function TopPelangganList({ data }: { data: TopPelanggan[] }) {
               aria-hidden="true"
               style={{
                 width: 24, height: 24, borderRadius: "50%", flexShrink: 0, display: "grid", placeItems: "center",
-                fontSize: 12, fontWeight: 800,
+                fontSize: "var(--fs-xs)", fontWeight: 800,
                 background: idx === 0 ? "linear-gradient(135deg,#F59E0B,#F97316)" : "var(--color-bg)",
                 color: idx === 0 ? "#fff" : "var(--color-txt3)",
               }}
@@ -100,7 +100,7 @@ export function TopPelangganList({ data }: { data: TopPelanggan[] }) {
               {idx + 1}
             </span>
             <div className="flex-min">
-              <div className="truncate" style={{ fontWeight: 700, fontSize: 14, color: "var(--color-txt)" }}>
+              <div className="truncate" style={{ fontWeight: 700, fontSize: "var(--fs-sm)", color: "var(--color-txt)" }}>
                 {p.nama}
               </div>
               <div style={{ height: 6, background: "var(--color-border)", borderRadius: 3, marginTop: 4, overflow: "hidden" }}>
@@ -111,7 +111,7 @@ export function TopPelangganList({ data }: { data: TopPelanggan[] }) {
                 }} />
               </div>
             </div>
-            <div className="mono" style={{ fontWeight: 700, fontSize: 13, color: "var(--color-txt2)", flexShrink: 0 }}>
+            <div className="mono" style={{ fontWeight: 700, fontSize: "var(--fs-sm)", color: "var(--color-txt2)", flexShrink: 0 }}>
               {formatM3(p.pemakaian)}
             </div>
           </div>

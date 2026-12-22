@@ -48,16 +48,19 @@ const viewerNav: NavItem[] = [
   { href: "/grafik", icon: TrendingUp, label: "Grafik" },
 ];
 
+// 13px; mengecil sedikit hanya di layar sangat sempit agar 5 label tidak bertabrakan.
+const NAV_LABEL = "min(var(--fs-xs), 3.6vw)";
+
 function NavLink({ href, icon: Icon, label, active }: { href: string; icon: typeof Home; label: string; active: boolean }) {
   return (
     <Link href={href} style={{
-      flex: 1, display: "flex", flexDirection: "column",
+      flex: 1, alignSelf: "stretch", display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "center",
-      gap: 3, color: active ? "var(--color-primary)" : "var(--color-txt3)",
+      gap: 4, color: active ? "var(--color-primary)" : "var(--color-txt3)",
       textDecoration: "none", paddingBottom: 2, minWidth: 0,
     }}>
       <Icon size={21} strokeWidth={active ? 2.4 : 1.8} />
-      <span style={{ fontSize: 10, fontWeight: active ? 700 : 600, lineHeight: 1 }}>{label}</span>
+      <span style={{ fontSize: NAV_LABEL, fontWeight: active ? 700 : 600, lineHeight: 1 }}>{label}</span>
     </Link>
   );
 }
@@ -113,13 +116,12 @@ export default function BottomNav() {
             boxShadow: "0 -4px 40px rgba(8,26,58,0.22)",
           }}>
             <div style={{
-              fontSize: 13, fontWeight: 700, color: "var(--color-txt2)",
-              textTransform: "uppercase", letterSpacing: "0.07em",
+              fontSize: "var(--fs-sm)", fontWeight: 700, color: "var(--color-txt2)",
               marginBottom: 12, paddingLeft: 4,
             }}>
               Menu Lainnya
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))", gap: 8 }}>
               {adminMoreNav.map(({ href, label, icon: Icon }) => {
                 const active = pathname === href;
                 return (
@@ -129,11 +131,11 @@ export default function BottomNav() {
                     onClick={() => setShowMore(false)}
                     style={{
                       display: "flex", flexDirection: "column", alignItems: "center",
-                      padding: "14px 8px 12px", borderRadius: 16, textDecoration: "none",
-                      background: active ? "rgba(11,79,163,0.1)" : "var(--color-bg)",
+                      padding: "14px 4px 12px", borderRadius: "var(--radius-sm)", textDecoration: "none",
+                      background: active ? "var(--tint-info)" : "var(--color-bg)",
                       border: active ? "1.5px solid var(--color-primary)" : "1px solid var(--color-border)",
                       color: active ? "var(--color-primary)" : "var(--color-txt2)",
-                      fontSize: 13, fontWeight: 600, textAlign: "center",
+                      fontSize: "var(--fs-sm)", fontWeight: 600, textAlign: "center",
                       gap: 6, minHeight: 48,
                     }}
                   >
@@ -165,13 +167,19 @@ export default function BottomNav() {
         {hasEntryAccess && (
           <div style={{ flex: 1, display: "flex", justifyContent: "center" }}>
             <Link href="/entry" aria-label="Entry / catat iuran" style={{
-              width: 58, height: 58, borderRadius: "50%",
-              background: "var(--gradient-fab)", display: "flex",
-              alignItems: "center", justifyContent: "center",
-              marginTop: -28, boxShadow: "var(--shadow-fab)",
-              border: "3px solid var(--color-card)", textDecoration: "none",
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
+              marginTop: -24, textDecoration: "none",
+              color: pathname === "/entry" ? "var(--color-primary)" : "var(--color-txt3)",
             }}>
-              <Plus size={26} color="white" strokeWidth={2.4} />
+              <span style={{
+                width: 56, height: 56, borderRadius: "50%",
+                background: "var(--gradient-fab)", display: "flex",
+                alignItems: "center", justifyContent: "center",
+                boxShadow: "var(--shadow-fab)", border: "3px solid var(--color-card)",
+              }}>
+                <Plus size={26} color="white" strokeWidth={2.4} />
+              </span>
+              <span style={{ fontSize: NAV_LABEL, fontWeight: pathname === "/entry" ? 700 : 600, lineHeight: 1 }}>Entry</span>
             </Link>
           </div>
         )}
@@ -183,15 +191,15 @@ export default function BottomNav() {
               onClick={() => setShowMore((prev) => !prev)}
               aria-label="Menu Lainnya"
               style={{
-                flex: 1, display: "flex", flexDirection: "column",
+                flex: 1, alignSelf: "stretch", display: "flex", flexDirection: "column",
                 alignItems: "center", justifyContent: "center",
-                gap: 3, background: "none", border: "none", cursor: "pointer",
+                gap: 4, background: "none", border: "none", cursor: "pointer",
                 color: (showMore || activeInMore || pathname === "/settings") ? "var(--color-primary)" : "var(--color-txt3)",
                 paddingBottom: 2,
               }}
             >
               <Grid3x3 size={21} strokeWidth={(showMore || pathname === "/settings") ? 2.4 : 1.8} />
-              <span style={{ fontSize: 10, fontWeight: (showMore || pathname === "/settings") ? 700 : 600, lineHeight: 1 }}>{item.label}</span>
+              <span style={{ fontSize: NAV_LABEL, fontWeight: (showMore || pathname === "/settings") ? 700 : 600, lineHeight: 1 }}>{item.label}</span>
             </button>
           ) : (
             <NavLink key={item.href} {...item} active={pathname === item.href} />

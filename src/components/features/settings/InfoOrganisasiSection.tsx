@@ -77,7 +77,7 @@ export default function InfoOrganisasiSection({ settings }: { settings: AppSetti
               <div key={item.label} className="list-row set-static">
                 <span className="set-txt">
                   <small style={{ marginBottom: 2 }}>{item.label}</small>
-                  <b style={{ fontSize: 15, fontWeight: 600 }}>{item.val}</b>
+                  <b style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>{item.val}</b>
                 </span>
               </div>
             ))}

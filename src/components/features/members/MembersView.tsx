@@ -118,21 +118,13 @@ export default function MembersView() {
   ];
 
   return (
-    <div className="col-12 animate-fade-in-up">
+    <>
+    {/* Ruang bawah tambahan agar tombol melayang tidak menutupi kartu terakhir */}
+    <div className={`col-12 animate-fade-in-up${isAdmin ? " has-fab" : ""}`}>
 
-      {/* Ringkasan + aksi tambah (admin) */}
+      {/* Ringkasan */}
       <div className="mem-top">
         <span className="label-sm">{stats.aktif} aktif · {stats.nonaktif + stats.pindah} tidak aktif</span>
-        {isAdmin && (
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            style={{ width: "auto" }}
-            onClick={() => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(null); setModalOpen(true); }}
-          >
-            <Plus size={16} strokeWidth={2.5} aria-hidden="true" />Tambah
-          </button>
-        )}
       </div>
 
       {/* Pencarian */}
@@ -211,5 +203,17 @@ export default function MembersView() {
         />
       )}
     </div>
+
+    {/* Tombol melayang tambah pelanggan — di luar kontainer beranimasi agar posisinya tetap terhadap layar */}
+    {isAdmin && (
+      <button
+        type="button"
+        className="fab"
+        onClick={() => { if (settings.globalLock) { toast.error(PESAN_TERKUNCI); return; } setEditTarget(null); setModalOpen(true); }}
+      >
+        <Plus size={22} strokeWidth={2.5} aria-hidden="true" />Tambah
+      </button>
+    )}
+    </>
   );
 }

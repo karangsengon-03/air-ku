@@ -32,12 +32,12 @@ function ModalInput({
           style={{ display: "flex", flexDirection: "column", gap: 16 }}
         >
           <div className="sheet-grab" aria-hidden="true" style={{ marginBottom: 0 }} />
-          <h3 id="dusun-modal-title" style={{ margin: "0 2px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>{title}</h3>
+          <h3 id="dusun-modal-title" style={{ margin: "0 2px", fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>{title}</h3>
           <input
             className="input-field" type="text" inputMode="text" autoComplete="off" aria-label={title}
             placeholder={placeholder} value={val} onChange={(e) => setVal(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") onClose(); }}
-            autoFocus style={{ fontSize: 16 }}
+            autoFocus style={{ fontSize: "var(--fs-md)" }}
           />
           <div className="row-10">
             <button className="btn-secondary" style={{ flex: 1 }} onClick={onClose}>Batal</button>
@@ -188,7 +188,7 @@ export default function DusunRTSection({ settings, showConfirm }: DusunRTSection
               {terbuka && (
                 <div className="set-rt-body">
                   {rtList.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: 13, color: "var(--color-txt2)", textAlign: "center" }}>Belum ada RT di dusun ini.</p>
+                    <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--color-txt2)", textAlign: "center" }}>Belum ada RT di dusun ini.</p>
                   ) : (
                     <div className="set-rt-wrap">
                       {rtList.map((rt) => (

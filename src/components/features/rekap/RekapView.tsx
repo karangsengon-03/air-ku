@@ -277,7 +277,7 @@ export default function RekapView() {
             <div className="bottom-sheet-content" role="dialog" aria-modal="true" aria-labelledby="export-rekap-title" onClick={(e) => e.stopPropagation()}>
               <div className="sheet-grab" aria-hidden="true" />
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "0 2px 12px" }}>
-                <h3 id="export-rekap-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>Export Laporan Rekap</h3>
+                <h3 id="export-rekap-title" style={{ margin: 0, fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>Export Laporan Rekap</h3>
                 <button type="button" onClick={() => setShowExportPicker(false)} className="btn-ghost" style={{ height: 36, width: 36, padding: 0 }} aria-label="Tutup">
                   <X size={18} aria-hidden="true" />
                 </button>
@@ -351,7 +351,7 @@ export default function RekapView() {
       {loading && (
         <div className="flex flex-col items-center gap-3 py-12">
           <div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--color-primary)" }} />
-          <p style={{ color: "var(--color-txt3)", fontSize: 13 }}>Memuat rekap…</p>
+          <p style={{ color: "var(--color-txt3)", fontSize: "var(--fs-sm)" }}>Memuat rekap…</p>
         </div>
       )}
 
@@ -370,17 +370,18 @@ export default function RekapView() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
               <div>
                 <div className="label-sm">Terkumpul</div>
-                <div className="mono" style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-0.8px", color: "var(--color-primary-text)", marginTop: 2 }}>{formatRp(totalTerkumpul)}</div>
+                <div className="mono" style={{ fontSize: "var(--fs-2xl)", fontWeight: 700, letterSpacing: "-0.8px", color: "var(--color-primary-text)", marginTop: 2 }}>{formatRp(totalTerkumpul)}</div>
               </div>
               <div style={{ textAlign: "right" }}>
                 <div className="label-sm">Total Tagihan</div>
-                <b className="mono" style={{ fontSize: 15, color: "var(--color-txt2)" }}>{formatRp(totalTagihan)}</b>
+                <b className="mono" style={{ fontSize: "var(--fs-md)", color: "var(--color-txt2)" }}>{formatRp(totalTagihan)}</b>
               </div>
             </div>
             <div className="seg-bar" role="img" aria-label={`Lunas ${jumlahLunas}, Ditagih ${jumlahDitagih}, Menunggak ${jumlahMenunggak}`}>
-              <i style={{ flex: jumlahLunas || 0.001, background: "var(--color-lunas)" }} />
-              <i style={{ flex: jumlahDitagih || 0.001, background: "var(--color-tunggakan)" }} />
-              <i style={{ flex: jumlahMenunggak || 0.001, background: "var(--color-belum)" }} />
+              {jumlahLunas + jumlahDitagih + jumlahMenunggak === 0 && <i style={{ flex: 1, background: "var(--color-border)" }} />}
+              {jumlahLunas > 0 && <i style={{ flex: jumlahLunas, background: "var(--color-lunas)" }} />}
+              {jumlahDitagih > 0 && <i style={{ flex: jumlahDitagih, background: "var(--color-tunggakan)" }} />}
+              {jumlahMenunggak > 0 && <i style={{ flex: jumlahMenunggak, background: "var(--color-belum)" }} />}
             </div>
             <div className="label-sm" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <span>Lunas / Total: <b style={{ color: "var(--color-ok-text)" }}>{jumlahLunas} / {filtered.length}</b></span>

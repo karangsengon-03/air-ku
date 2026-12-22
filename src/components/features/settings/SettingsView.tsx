@@ -92,7 +92,7 @@ export default function SettingsView() {
       <div className="card card-pad" style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Avatar name={userRole?.nama || "?"} seed={userRole?.email || userRole?.nama} size={46} />
         <span className="set-txt ell">
-          <b style={{ fontSize: 15 }}>{userRole?.nama}</b>
+          <b style={{ fontSize: "var(--fs-md)" }}>{userRole?.nama}</b>
           <small>{namaOrg}</small>
         </span>
         {userRole && <RolePill role={userRole.role} />}

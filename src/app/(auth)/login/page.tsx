@@ -84,7 +84,7 @@ function TautanLupakan({ nonaktif, onLupakan }: { nonaktif: boolean; onLupakan: 
   }
   return (
     <div className="lgn-saved" role="alertdialog" aria-labelledby="lgn-lupakan-teks" style={{ display: "grid", gap: 12 }}>
-      <p id="lgn-lupakan-teks" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "var(--color-txt2)" }}>
+      <p id="lgn-lupakan-teks" style={{ margin: 0, fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--color-txt2)" }}>
         {PESAN_LUPAKAN_AKUN}
       </p>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

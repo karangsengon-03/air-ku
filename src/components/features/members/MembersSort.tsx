@@ -73,7 +73,7 @@ export default function MembersSort({
               onClick={(e) => e.stopPropagation()}
             >
               <div className="sheet-grab" aria-hidden="true" />
-              <h3 id="sort-sheet-title" style={{ margin: "0 2px 12px", fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+              <h3 id="sort-sheet-title" style={{ margin: "0 2px 12px", fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
                 Urutkan berdasarkan
               </h3>
               <div className="col-10">

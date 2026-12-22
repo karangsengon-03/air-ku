@@ -292,7 +292,7 @@ export default function TunggakanView() {
         <div className="flex flex-col items-center gap-3 py-12">
           <div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin"
             style={{ borderColor: "var(--color-tunggakan)" }} />
-          <p style={{ color: "var(--color-txt3)", fontSize: 13 }}>Memuat data tunggakan…</p>
+          <p style={{ color: "var(--color-txt3)", fontSize: "var(--fs-sm)" }}>Memuat data tunggakan…</p>
         </div>
       )}
 

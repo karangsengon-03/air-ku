@@ -66,21 +66,21 @@ export default function DialogKeluar({ onClose }: { onClose: () => void }) {
           <div style={{ textAlign: "center", padding: "6px 2px 0" }}>
             <div style={{
               width: 58, height: 58, borderRadius: 22, display: "grid", placeItems: "center",
-              margin: "4px auto 12px", background: "rgba(240,80,110,.14)", color: "var(--color-belum)",
+              margin: "4px auto 12px", background: "var(--tint-danger)", color: "var(--color-belum)",
             }}>
               <AlertTriangle size={26} aria-hidden="true" />
             </div>
-            <h3 id="keluar-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
+            <h3 id="keluar-title" style={{ margin: 0, fontSize: "var(--fs-lg)", fontWeight: 800, letterSpacing: "-0.4px", color: "var(--color-txt)" }}>
               {JUDUL_KELUAR}
             </h3>
-            <p id="keluar-message" style={{ margin: "8px 0 18px", fontSize: 13.5, color: "var(--color-txt2)", lineHeight: 1.55, whiteSpace: "pre-line" }}>
+            <p id="keluar-message" style={{ margin: "8px 0 18px", fontSize: "var(--fs-sm)", color: "var(--color-txt2)", lineHeight: 1.55, whiteSpace: "pre-line" }}>
               {pesanKeluar(email, akunAda, lupakan)}
             </p>
           </div>
           {akunAda && (
             <label style={{
               display: "flex", alignItems: "center", gap: 10, minHeight: 44, margin: "-6px 0 14px",
-              fontSize: 14, fontWeight: 600, color: "var(--color-txt)", cursor: "pointer",
+              fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--color-txt)", cursor: "pointer",
             }}>
               <input
                 type="checkbox"

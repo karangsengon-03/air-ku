@@ -25,7 +25,7 @@ export default function GrafikLoading() {
           borderTopColor: "var(--color-primary)",
         }}
       />
-      <p style={{ color: "var(--color-txt3)", fontSize: 14, margin: 0 }}>
+      <p style={{ color: "var(--color-txt3)", fontSize: "var(--fs-sm)", margin: 0 }}>
         Mohon tunggu…
       </p>
     </div>
